@@ -64,15 +64,16 @@ class RotatingProxyPool {
       }
 
       const parsed = parseProxyString(line);
-      if (parsed && parsed.host && parsed.port) {
-        const key = `${parsed.type}://${parsed.username || ''}:${parsed.password || ''}@${parsed.host}:${parsed.port}`;
+      const portNum = parsed ? Number(parsed.port) : NaN;
+      if (parsed && parsed.host && Number.isInteger(portNum) && portNum >= 1 && portNum <= 65535) {
+        const key = `${parsed.type}://${parsed.username || ''}:${parsed.password || ''}@${parsed.host}:${portNum}`;
         if (!seen.has(key)) {
           seen.add(key);
           parsedList.push({
             id: `px_${parsedList.length + 1}`,
             type: (parsed.type || 'socks5').toLowerCase(),
             host: parsed.host,
-            port: Number(parsed.port),
+            port: portNum,
             username: parsed.username || '',
             password: parsed.password || '',
             raw: line
@@ -120,40 +121,43 @@ class RotatingProxyPool {
 
   /**
    * 获取指定数量的不同代理候选项 (供故障自动重试挑选)
-   * 采用 Fisher-Yates 洗牌算法，并确保连续两次连接绝不重复分配同一个代理节点！
+   * - round-robin 模式：严格按序轮询并推进指针
+   * - random 模式：O(count) 局部随机抽取（避免每连接 O(N) 全量洗牌），并保证连续两次连接首选不重复
    */
   getCandidates(count = 3) {
-    if (this.proxies.length === 0) return [];
-    if (this.proxies.length === 1) return [this.proxies[0]];
+    const total = this.proxies.length;
+    if (total === 0) return [];
+    if (total === 1) return [this.proxies[0]];
 
-    // 复制索引并洗牌
-    const indices = [];
-    for (let i = 0; i < this.proxies.length; i++) {
-      indices.push(i);
+    const actualCount = Math.max(1, Math.min(count, total));
+
+    if (this.mode === 'round-robin') {
+      const result = [];
+      const start = this.currentIndex % total;
+      for (let i = 0; i < actualCount; i++) {
+        result.push(this.proxies[(start + i) % total]);
+      }
+      this.currentIndex = (start + 1) % total;
+      this.lastAssignedIndex = start;
+      return result;
     }
 
-    // 随机置换洗牌
-    for (let i = indices.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      const temp = indices[i];
-      indices[i] = indices[j];
-      indices[j] = temp;
+    // random 模式：O(actualCount) 局部采样，避免上万代理时每次连接洗牌整个数组
+    const picked = new Set();
+    let firstIdx = Math.floor(Math.random() * total);
+    if (firstIdx === this.lastAssignedIndex) {
+      firstIdx = (firstIdx + 1 + Math.floor(Math.random() * (total - 1))) % total;
+    }
+    picked.add(firstIdx);
+    this.lastAssignedIndex = firstIdx;
+
+    while (picked.size < actualCount) {
+      picked.add(Math.floor(Math.random() * total));
     }
 
-    // 关键保证：若代理池数量 > 1，确保本次抽取的首选代理绝对不与上一次连接重复！
-    if (this.proxies.length > 1 && indices[0] === this.lastAssignedIndex) {
-      const swapIdx = indices.length > 1 ? 1 : 0;
-      const t = indices[0];
-      indices[0] = indices[swapIdx];
-      indices[swapIdx] = t;
-    }
-
-    this.lastAssignedIndex = indices[0];
-
-    const actualCount = Math.min(count, this.proxies.length);
     const result = [];
-    for (let i = 0; i < actualCount; i++) {
-      result.push(this.proxies[indices[i]]);
+    for (const idx of picked) {
+      result.push(this.proxies[idx]);
     }
     return result;
   }

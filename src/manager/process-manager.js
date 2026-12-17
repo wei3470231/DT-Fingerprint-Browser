@@ -11,6 +11,7 @@ const { getEnvironment, getSettings, regenerateFp, isPortAvailable, withStoreWri
 const { ensureCore, runtimeTools, systemExecutable, windowsPowerShell } = require('../../scripts/runtime-path');
 const { prepareChromiumLaunch, chromiumProfile } = require('./chromium');
 const { startChromiumSocks5 } = require('./chromium-socks5');
+const { startChromiumHttpProxy } = require('./chromium-http-proxy');
 const { browserConnection, chromiumCookieParams, isCurrent } = require('./cloud-cookies');
 const { CHROMIUM_TAB_MARKER, copyChromiumTabs } = require('./cloud-files');
 const { prepareCanvasAssets } = require('./chromium-canvas');
@@ -32,17 +33,31 @@ function isPidAlive(pid) {
 }
 
 // 读取跨进程运行状态字典: { [envId]: { pid, port, startedAt, envName } }
+let activeFileCache = { signature: null, data: null };
+
 function readActiveFile() {
   try {
-    if (fs.existsSync(ACTIVE_FILE)) {
-      return JSON.parse(fs.readFileSync(ACTIVE_FILE, 'utf8'));
+    const st = fs.statSync(ACTIVE_FILE, { bigint: true });
+    const sig = `${st.dev}:${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`;
+    if (activeFileCache.data && activeFileCache.signature === sig) {
+      return activeFileCache.data;
     }
-  } catch {}
+    const parsed = JSON.parse(fs.readFileSync(ACTIVE_FILE, 'utf8'));
+    if (parsed && typeof parsed === 'object') {
+      activeFileCache = { signature: sig, data: parsed };
+      return parsed;
+    }
+  } catch {
+    activeFileCache = { signature: null, data: null };
+  }
   return {};
 }
 
 function getRunningStatus() {
-  return Object.fromEntries(Object.entries(readActiveFile()).filter(([, record]) => isPidAlive(record?.pid)));
+  const raw = readActiveFile();
+  const entries = Object.entries(raw);
+  if (entries.length === 0) return {};
+  return Object.fromEntries(entries.filter(([, record]) => isPidAlive(record?.pid)));
 }
 
 function updateActiveFile(update) {
@@ -152,7 +167,9 @@ async function startEnvironment(env, options, core, executable, plan, port) {
   const hasPending = pending && fs.existsSync(pending);
   const privatePort = hasPending && !port ? path.join(profile, 'DevToolsActivePort') : null;
   if (privatePort) fs.rmSync(privatePort, { force: true });
-  const bridge = plan.socksAuth && await startChromiumSocks5(plan.socksAuth);
+  const bridge = plan.socksAuth
+    ? await startChromiumSocks5(plan.socksAuth)
+    : plan.httpAuth ? await startChromiumHttpProxy(plan.httpAuth) : null;
   let pid;
   try {
     const args = plan.args(bridge?.port);
@@ -172,7 +189,7 @@ async function startEnvironment(env, options, core, executable, plan, port) {
     if (hasPending) await restoreChromiumSession(pending, privatePort, { port, pid }, destination);
   } catch (error) {
     bridge?.abort();
-    if (pid) await terminateBrowser({ pid, core, port });
+    if (pid) await terminateBrowser({ pid, core, port }).catch(() => {});
     throw error;
   }
   const record = {
@@ -225,8 +242,10 @@ async function restoreChromiumSession(pending, privatePort, record, destination)
   if (privatePort) {
     for (let attempt = 0; attempt < 150 && isPidAlive(record.pid); attempt++) {
       if (fs.existsSync(privatePort)) {
-        const first = fs.readFileSync(privatePort, 'utf8').split(/\r?\n/)[0];
-        if (/^\d{1,5}$/.test(first)) { record.port = Number(first); break; }
+        try {
+          const first = fs.readFileSync(privatePort, 'utf8').split(/\r?\n/)[0].trim();
+          if (/^\d{1,5}$/.test(first)) { record.port = Number(first); break; }
+        } catch (_) {}
       }
       await delay(100);
     }
@@ -316,14 +335,29 @@ function electronArgs(env, options, settings) {
     args.push('--no-block-dialogs');
   }
   if (options.args) {
-    args.push(options.args);
+    const customParts = String(options.args).match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) || [];
+    for (const part of customParts) {
+      args.push(part.replace(/^(['"])(.*)\1$/, '$2'));
+    }
   }
 
   return args;
 }
 
 async function stop(idOrName) {
-  return withEnvironment(idOrName, stopEnvironment);
+  return withProcessLock(DATA_DIR, 'workspace-browser', async () => {
+    const env = getEnvironment(idOrName);
+    if (env) return stopEnvironment(env);
+    // 兼容环境已被删除但仍有孤儿运行记录的情况
+    const activeMap = getRunningStatus();
+    const orphanRecord = activeMap[idOrName];
+    if (orphanRecord) {
+      await terminateBrowser(orphanRecord);
+      await removeRecord(idOrName);
+      return { success: true, message: `已停止残留进程 "${orphanRecord.envName || idOrName}"` };
+    }
+    throw new Error('未找到环境: ' + idOrName);
+  });
 }
 
 async function removeEnvironment(idOrName, { stopRunning = false } = {}) {
@@ -362,21 +396,32 @@ async function terminateBrowser(record) {
   }
 
   if (record.pid) {
-    try {
-      process.kill(record.pid);
-    } catch {}
-
-    // Windows 彻底终结进程树释放端口及文件锁，阻塞等待进程退出
+    // Windows 优先通过 taskkill /T 终结完整进程树，避免先杀父进程导致子渲染/GPU进程孤儿化
     await new Promise(resolve => {
+      let finished = false;
+      let timer = null;
+      const done = () => {
+        if (finished) return;
+        finished = true;
+        if (timer) clearTimeout(timer);
+        resolve();
+      };
       try {
         const killer = spawn(systemExecutable('taskkill.exe'), ['/PID', String(record.pid), '/T', '/F'], { windowsHide: true });
-        killer.on('close', () => resolve());
-        killer.on('error', () => resolve());
-        setTimeout(resolve, 2000); // 兜底保护 2 秒
+        killer.on('close', done);
+        killer.on('error', done);
+        timer = setTimeout(done, 2500);
+        if (timer.unref) timer.unref();
       } catch {
-        resolve();
+        done();
       }
     });
+
+    if (isPidAlive(record.pid)) {
+      try {
+        process.kill(record.pid);
+      } catch {}
+    }
 
     // 预留短暂时间供 Windows 文件系统释放独占文件锁 (LevelDB / Cookies)
     await new Promise(resolve => setTimeout(resolve, 100));
@@ -386,7 +431,11 @@ async function terminateBrowser(record) {
 async function ownsDebugPort({ port, pid }) {
   if (!port) return false;
   try {
-    const { stdout } = await run(systemExecutable('netstat.exe'), ['-ano', '-p', 'tcp'], { windowsHide: true, timeout: 3000 });
+    const { stdout } = await run(systemExecutable('netstat.exe'), ['-ano', '-p', 'tcp'], {
+      windowsHide: true,
+      timeout: 3000,
+      maxBuffer: 16 * 1024 * 1024
+    });
     return stdout.split(/\r?\n/).some(line => {
       const [protocol, local, remote, , owner] = line.trim().split(/\s+/);
       return protocol === 'TCP' && local === '127.0.0.1:' + port && remote === '0.0.0.0:0' && Number(owner) === pid;
@@ -420,6 +469,7 @@ async function closeChromium(record) {
   for (let i = 0; i < 30 && isPidAlive(record.pid); i++) await delay(100);
   if (isPidAlive(record.pid)) {
     await run(systemExecutable('taskkill.exe'), ['/PID', String(record.pid), '/T', '/F'], { windowsHide: true, timeout: 5000 }).catch(() => {});
+    for (let i = 0; i < 30 && isPidAlive(record.pid); i++) await delay(100);
   }
   if (isPidAlive(record.pid)) throw new Error('Chromium 窗口尚未退出，无法重新加载指纹。');
 }
@@ -443,19 +493,27 @@ async function restartChromium(env) {
 async function randomizeEnvironment(id, timezone) {
   return withEnvironment(id, async current => {
     const running = getRunningStatus()[current.id];
-    const env = await withStoreWrite(() => regenerateFp(current.id, timezone));
+    const runtimeCore = running?.core || current.browserCore;
+    const env = await withStoreWrite(() => regenerateFp(current.id, timezone, runtimeCore));
     const restarted = running?.core === 'chromium' && await restartChromium(env);
-    return { env, restarted, hotReloaded: Boolean(running && running.core !== 'chromium') };
+    return { env, core: runtimeCore, restarted, hotReloaded: Boolean(running && running.core !== 'chromium') };
   });
 }
 
 async function stopAll() {
   const activeMap = getRunningStatus();
   const ids = Object.keys(activeMap);
+  let stopped = 0;
+  const errors = [];
   for (const id of ids) {
-    await stop(id);
+    try {
+      await stop(id);
+      stopped++;
+    } catch (err) {
+      errors.push({ id, message: err.message });
+    }
   }
-  return { success: true, count: ids.length };
+  return { success: errors.length === 0, count: stopped, total: ids.length, errors };
 }
 
 module.exports = {

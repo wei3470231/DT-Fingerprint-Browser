@@ -29,8 +29,12 @@
     const measure = async (fn, timeoutMs = 2400) => {
       let timer;
       try {
+        const taskPromise = Promise.resolve()
+          .then(fn)
+          .then((value) => value && typeof value.status === 'string' ? value : { status: 'ok', data: value })
+          .catch((error) => ({ status: 'error', data: null, error: errorText(error) }));
         return await Promise.race([
-          Promise.resolve().then(fn).then((value) => value && typeof value.status === 'string' ? value : { status: 'ok', data: value }),
+          taskPromise,
           new Promise((resolve) => { timer = setTimeout(() => resolve({ status: 'timeout', data: null, error: `超过 ${timeoutMs} ms，未获得读数` }), timeoutMs); }),
         ]);
       } catch (error) {

@@ -1,6 +1,8 @@
 'use strict';
 
-const { buildRoutingPac } = require('../proxy-rules');
+const fs = require('node:fs');
+const path = require('node:path');
+const { buildRoutingPac, proxyHostRules } = require('../proxy-rules');
 
 const { RotatingProxyPool } = require('./proxy-pool');
 const BLOCKED_PROXY_PORT = 1;
@@ -8,7 +10,30 @@ const { RotatingDispatcherServer } = require('./dispatcher-server');
 
 let activePool = null;
 let activeDispatcher = null;
+let activeConfigSignature = null;
 let startingPromise = null;
+let startingSignature = null;
+let generation = 0;
+
+function computeConfigSignature(rotatingConfig) {
+  const filePath = (rotatingConfig.filePath || '').trim();
+  let fileStamp = '';
+  if (filePath) {
+    try {
+      const st = fs.statSync(path.resolve(filePath));
+      fileStamp = `${st.size}:${st.mtimeMs}`;
+    } catch (_) {
+      fileStamp = 'missing';
+    }
+  }
+  return JSON.stringify({
+    filePath,
+    fileStamp,
+    rawText: rotatingConfig.rawText || '',
+    rules: (rotatingConfig.rules || '').trim(),
+    mode: rotatingConfig.mode || 'random'
+  });
+}
 
 /**
  * 启动并应用动态轮换代理服务
@@ -31,9 +56,11 @@ async function startRotatingProxy(rotatingConfig, forceRestart = false) {
     return null;
   }
 
-  // 若当前进程已有运行中的分发调度器且未显式要求强制重启，直接复用当前端口，
+  const configSignature = computeConfigSignature(rotatingConfig);
+
+  // 若当前进程已有相同配置的运行中分发调度器且未显式要求强制重启，直接复用当前端口，
   // 避免在 defaultSession 和 envSession 连续调用 applyProxy 时销毁前者端口引发白屏
-  if (!forceRestart && activeDispatcher && activeDispatcher.server && activePool) {
+  if (!forceRestart && activeDispatcher && activeDispatcher.server && activePool && activeConfigSignature === configSignature) {
     return {
       ports: activeDispatcher.ports,
       port: activeDispatcher.port,
@@ -43,14 +70,23 @@ async function startRotatingProxy(rotatingConfig, forceRestart = false) {
     };
   }
 
-  if (startingPromise) {
+  if (startingPromise && !forceRestart && startingSignature === configSignature) {
     return await startingPromise;
   }
 
+  const myGeneration = ++generation;
+  startingSignature = configSignature;
+
   startingPromise = (async () => {
+    let dispatcher = null;
     try {
-      // 关闭旧服务
-      stopRotatingProxy();
+      // 关闭旧服务（保留当前 generation 不被递增）
+      if (activeDispatcher) {
+        activeDispatcher.close();
+        activeDispatcher = null;
+      }
+      activePool = null;
+      activeConfigSignature = null;
 
       const pool = new RotatingProxyPool({ filePath, rules, mode });
       let loadResult;
@@ -68,15 +104,22 @@ async function startRotatingProxy(rotatingConfig, forceRestart = false) {
         return null;
       }
 
-      const dispatcher = new RotatingDispatcherServer(pool, {
+      dispatcher = new RotatingDispatcherServer(pool, {
         portCount: 3,
         connectTimeout: 3000,
         maxRetries: 3
       });
-      const port = await dispatcher.start();
+      await dispatcher.start();
+
+      // 若启动期间外部已调用 stopRotatingProxy() 或发起了更新配置的新启动，立即关闭刚建好的实例
+      if (myGeneration !== generation) {
+        dispatcher.close();
+        return null;
+      }
 
       activePool = pool;
       activeDispatcher = dispatcher;
+      activeConfigSignature = configSignature;
 
       return {
         ports: dispatcher.ports,
@@ -85,8 +128,16 @@ async function startRotatingProxy(rotatingConfig, forceRestart = false) {
         count: pool.getCount(),
         dispatcher
       };
+    } catch (err) {
+      if (dispatcher) {
+        try { dispatcher.close(); } catch (_) {}
+      }
+      throw err;
     } finally {
-      startingPromise = null;
+      if (myGeneration === generation) {
+        startingPromise = null;
+        startingSignature = null;
+      }
     }
   })();
 
@@ -97,11 +148,15 @@ async function startRotatingProxy(rotatingConfig, forceRestart = false) {
  * 停止当前活动的动态代理服务
  */
 function stopRotatingProxy() {
+  generation++;
   if (activeDispatcher) {
     activeDispatcher.close();
     activeDispatcher = null;
   }
   activePool = null;
+  activeConfigSignature = null;
+  startingPromise = null;
+  startingSignature = null;
 }
 
 /**
@@ -121,14 +176,47 @@ function getActiveDispatcherPorts() {
  * - 命中 rotatingRules 的多个域名，随机分配到 127.0.0.1:portA/portB/portC 之一
  * - 未命中的流量，若存在环境原有固定代理则走固定代理，否则走 DIRECT 直连
  */
-function buildCombinedPacScript(rotatingPorts, rotatingRules, fallbackEndpoint = 'DIRECT', bypassRules = '') {
+function buildCombinedPacScript(rotatingPorts, rotatingRules, fallbackEndpoint = 'DIRECT', bypassRules = '', options = {}) {
   const ports = (Array.isArray(rotatingPorts) ? rotatingPorts : [rotatingPorts])
     .filter(port => Number.isInteger(port) && port > 0 && port <= 65535);
   if (!ports.length) ports.push(BLOCKED_PROXY_PORT);
+  const rotatingTargets = ports.map(port => 'PROXY 127.0.0.1:' + port);
+
+  if (options && options.baseScope === 'rules' && fallbackEndpoint !== 'DIRECT') {
+    const directList = proxyHostRules(bypassRules);
+    const rotatingList = proxyHostRules(rotatingRules);
+    const baseList = proxyHostRules(options.baseRules || '');
+    return [
+      'function FindProxyForURL(url, host) {',
+      '  host = host.toLowerCase().replace(/\\.$/, "").replace(/^\\[|\\]$/g, "");',
+      '  function matches(pattern) {',
+      '    if (pattern === "<local>") return isPlainHostName(host) && host.indexOf(":") === -1;',
+      '    if (pattern.indexOf("*") !== -1) return shExpMatch(host, pattern);',
+      '    if (pattern.charAt(0) === ".") return dnsDomainIs(host, pattern);',
+      '    return host === pattern || dnsDomainIs(host, "." + pattern);',
+      '  }',
+      '  var directRules = ' + JSON.stringify(directList) + ';',
+      '  for (var i = 0; i < directRules.length; i++) {',
+      '    if (matches(directRules[i])) return "DIRECT";',
+      '  }',
+      '  var rotatingRules = ' + JSON.stringify(rotatingList) + ';',
+      '  var rotatingTargets = ' + JSON.stringify(rotatingTargets) + ';',
+      '  for (var j = 0; j < rotatingRules.length; j++) {',
+      '    if (matches(rotatingRules[j])) return rotatingTargets[Math.floor(Math.random() * rotatingTargets.length)];',
+      '  }',
+      '  var baseRules = ' + JSON.stringify(baseList) + ';',
+      '  for (var k = 0; k < baseRules.length; k++) {',
+      '    if (matches(baseRules[k])) return ' + JSON.stringify(fallbackEndpoint) + ';',
+      '  }',
+      '  return "DIRECT";',
+      '}',
+    ].join('\n');
+  }
+
   return buildRoutingPac({
     rules: rotatingRules,
     bypass: bypassRules,
-    targets: ports.map(port => 'PROXY 127.0.0.1:' + port),
+    targets: rotatingTargets,
     fallback: fallbackEndpoint,
   });
 }

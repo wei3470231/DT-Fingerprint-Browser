@@ -9,11 +9,11 @@
 > 💬 **官方技术交流 & BUG 提交反馈 QQ 群**：`328399769`  
 > 欢迎进群交流指纹对抗技术、提交 BUG 与功能建议、获取最新编译发布的便携包与安装包！
 >
-> 📥 **v3.1.1 下载**
+> 📥 **v3.2.0 下载**
 > - **双内核完整版** `*-Full-Setup.exe`，内置 Electron 和 Chromium，可离线安装。
 > - **标准安装包** `*-Setup.exe`，内置 Electron，Chromium 按需准备。
 > - **便携包** `*-Portable.zip`，解压即用，内置 Electron，Chromium 按需准备。
-> - [GitHub Release v3.1.1](https://github.com/wei3470231/DT-Fingerprint-Browser/releases/tag/v3.1.1) · [v3.1.1 更新记录](RELEASE_NOTES_v3.1.1.md)
+> - [GitHub Release v3.2.0](https://github.com/wei3470231/DT-Fingerprint-Browser/releases/tag/v3.2.0) · [v3.2.0 更新记录](RELEASE_NOTES_v3.2.0.md)
 
 ---
 
@@ -70,7 +70,7 @@
 
 ## 自建云同步
 
-DT v3.1.1 支持将浏览器环境备份到自建服务。备份包含环境配置、指纹、UA、Cookie、浏览历史和 Chromium 标签页。网页缓存和站点存储留在本机。
+DT v3.2.0 支持将浏览器环境备份到自建服务。备份包含环境配置、指纹、UA、Cookie、浏览历史和 Chromium 标签页。网页缓存和站点存储留在本机。
 
 1. 在 Windows 或 Linux 服务端准备 Python 3.10+。在仓库根目录运行下列命令。Linux 上的命令通常为 `python3`。
 
@@ -88,9 +88,9 @@ DT v3.1.1 支持将浏览器环境备份到自建服务。备份包含环境配�
 
 ## 1. 系统要求与跨设备便携移植指南
 
-### v3.1.1 双内核与云同步
+### v3.2.0 双内核与云同步
 
-安装包和便携包内置 **Electron**，完整版还内置 **Chromium**。管理器会准备默认的 Chromium 内核，需要下载时会在顶部显示进度。顶部选择决定新建环境的内核，创建后的环境按各自保存的内核启动。浏览器的登录状态和站点数据按内核隔离。Chromium 使用 DT 的窗口和任务栏图标。详情见 [v3.1.1 更新记录](RELEASE_NOTES_v3.1.1.md)。
+安装包和便携包内置 **Electron**，完整版还内置 **Chromium**。管理器会准备默认的 Chromium 内核，需要下载时会在顶部显示进度。顶部选择决定新建环境的内核，创建后的环境按各自保存的内核启动。浏览器的登录状态和站点数据按内核隔离。Chromium 使用 DT 的窗口和任务栏图标。详情见 [v3.2.0 更新记录](RELEASE_NOTES_v3.2.0.md)。
 
 ### 1.1 目标设备环境要求
 本项目已经过**全链路便携化加固**，没有任何硬编码绝对路径。当您把软件目录复制到其他任意 Windows 计算机、更换盘符（如从 E 盘复制到 C 盘或 D 盘、U盘）运行时，无需修改任何代码配置，开箱即用：
@@ -103,11 +103,11 @@ DT v3.1.1 支持将浏览器环境备份到自建服务。备份包含环境配�
 | **Node.js** | 推荐安装 **Node.js 22 或更新版本**。<br>*注：即使目标设备完全没有安装 Node.js，`DT-CLI.exe` 与管理器也会使用内置的 Electron 内核运行。* | 推荐（开发时需要，便携运行非必须） |
 | **Visual C++ 运行库** | Microsoft Visual C++ 2015–2022 Redistributable (x64) | 推荐（若纯净系统提示缺失 VC 运行时安装） |
 
-### 1.2 便携包结构规范 (dist/payload-v3.1.1)
+### 1.2 便携包结构规范 (dist/payload-v3.2.0)
 为了保障源码清洁与商业分发安全，项目根目录保持纯源码形态，所有独立可执行文件集中生成并运行于便携包目录中：
 
 ```text
-dist/payload-v3.1.1/ (独立免安装便携版)
+dist/payload-v3.2.0/ (独立免安装便携版)
 ├── DT-Fingerprint-Browser.exe # 桌面端 GUI 管理器主程序（双击运行，纯英文文件名，内置原生图标）
 ├── DT - 指纹浏览器.exe        # 中文兼容副本（双击直接拉起桌面端管理器）
 ├── DT-CLI.exe                 # 原生命令行控制工具（支持外部脚本无缝调用）
@@ -129,7 +129,7 @@ dist/payload-v3.1.1/ (独立免安装便携版)
 
 ## 2. 便携包极速测试与构建指南
 
-便携包验收会把 v3.1.1 压缩包解压到临时目录，验证首次下载和两个内核的切换。
+便携包验收会把 v3.2.0 压缩包解压到临时目录，验证首次下载和两个内核的切换。
 
 ### 2.1 一键运行便携包自动化测试套件
 在项目根目录下执行：
@@ -142,7 +142,7 @@ node scripts/test-portable.js
 * 验证精简系统兜底字体库 `Fonts/`；
 * 验证 CLI Chrome Drop-in 模式（`--version`、`--product-version`）；
 * 验证 CLI JSON 管理指令（`list`、`font status`、`theme status`、`settings get`）；
-* 验证发布用便携压缩包 `dist/DT-Fingerprint-Browser-v3.1.1-Portable.zip`。
+* 验证发布用便携压缩包 `dist/DT-Fingerprint-Browser-v3.2.0-Portable.zip`。
 
 ### 2.2 一键生成便携包与商业安装程序
 将内核发布页的 `runtime_electron.zip` 放入项目根目录，再运行构建脚本。也可通过 `DT_ELECTRON_ARCHIVE` 指定该 ZIP 的路径。构建脚本校验 SHA-256 后打包。 [内核发布页](https://github.com/wei3470231/DT-Fingerprint-Browser/releases/tag/core)
@@ -151,9 +151,9 @@ node scripts/build-installer.js
 ```
 构建脚本将全自动完成：
 1. **应用代码打包**：使用 Terser 压缩 JavaScript，并将代码和界面资源封装进 `app.asar`；
-2. **生成便携目录**：在 `dist/payload-v3.1.1/` 编译生成原生无黑框启动器与 CLI 工具；
-3. **打包免安装包**：生成 Release 发布用便携压缩包 `dist/DT-Fingerprint-Browser-v3.1.1-Portable.zip`（内置 Electron，Chromium 按需准备）；
-4. **编译安装程序**：生成 Release 发布用独立单文件安装向导 `dist/DT-Fingerprint-Browser-v3.1.1-Setup.exe`（自动配置用户 PATH 与开机自启）。
+2. **生成便携目录**：在 `dist/payload-v3.2.0/` 编译生成原生无黑框启动器与 CLI 工具；
+3. **打包免安装包**：生成 Release 发布用便携压缩包 `dist/DT-Fingerprint-Browser-v3.2.0-Portable.zip`（内置 Electron，Chromium 按需准备）；
+4. **编译安装程序**：生成 Release 发布用独立单文件安装向导 `dist/DT-Fingerprint-Browser-v3.2.0-Setup.exe`（自动配置用户 PATH 与开机自启）。
 
 要构建可离线启动两种内核的完整版安装包，请同时准备 `runtime_electron.zip` 和 `runtime_chromium.zip`，然后执行下列命令。
 
@@ -161,11 +161,11 @@ node scripts/build-installer.js
 node scripts/build-installer.js --full
 ```
 
-构建程序会校验两份内核 ZIP，输出 `dist/DT-Fingerprint-Browser-v3.1.1-Full-Setup.exe`。可通过 `DT_CHROMIUM_ARCHIVE` 指定 Chromium ZIP 的路径。
+构建程序会校验两份内核 ZIP，输出 `dist/DT-Fingerprint-Browser-v3.2.0-Full-Setup.exe`。可通过 `DT_CHROMIUM_ARCHIVE` 指定 Chromium ZIP 的路径。
 
 ### 2.3 根目录快捷调用机制
 在根目录下提供了 `dt-cli.cmd` 与 `dt.cmd` 包装脚本：
-* 若 `dist/payload-v3.1.1/DT-CLI.exe` 存在，优先以编译后的原生便携程序执行；
+* 若 `dist/payload-v3.2.0/DT-CLI.exe` 存在，优先以编译后的原生便携程序执行；
 * 若未生成便携包，自动回退到 `node cli.js`，保证在开发调试阶段无感切换。
 
 ---
@@ -1213,7 +1213,7 @@ dt-cli gui --minimized
   2. **内嵌原生高清图标**：编译时将根目录的 `app.ico` 原生嵌入 PE 资源头，任务栏、桌面、文件管理器均显示高清定制图标。
   3. **Win32 级别防多开互斥**：对于 GUI 管理器，通过 Win32 API `FindWindow` + `SetForegroundWindow` 实现进程级防多开，双击已运行的程序会自动将已有窗口激活并置顶。
   4. **全自动环境 Fallback**：若目标机安装了 Node.js 则使用系统 Node；若无 Node.js，自动以 `ELECTRON_RUN_AS_NODE=1` 调用已识别或按需安装的 Electron 内核，无需安装任何第三方运行库，保证 100% 独立可用。
-  5. **便携输出规范**：二进制可执行程序统一编译输出至 `dist/payload-v3.1.1/` 便携发布目录，绝不污染项目根源码目录。
+  5. **便携输出规范**：二进制可执行程序统一编译输出至 `dist/payload-v3.2.0/` 便携发布目录，绝不污染项目根源码目录。
 
 ---
 
@@ -1244,9 +1244,9 @@ node scripts/build-installer.js --full
 
 `dist/` 生成以下发布文件。
 
-- `DT-Fingerprint-Browser-v3.1.1-Setup.exe` 为标准安装包，内置 Electron。
-- `DT-Fingerprint-Browser-v3.1.1-Full-Setup.exe` 为双内核完整版，内置 Electron 和 Chromium。
-- `DT-Fingerprint-Browser-v3.1.1-Portable.zip` 为便携包，内置 Electron。解压后运行 `DT-Fingerprint-Browser.exe`，也可直接使用构建生成的 `dist/payload-v3.1.1/`。
+- `DT-Fingerprint-Browser-v3.2.0-Setup.exe` 为标准安装包，内置 Electron。
+- `DT-Fingerprint-Browser-v3.2.0-Full-Setup.exe` 为双内核完整版，内置 Electron 和 Chromium。
+- `DT-Fingerprint-Browser-v3.2.0-Portable.zip` 为便携包，内置 Electron。解压后运行 `DT-Fingerprint-Browser.exe`，也可直接使用构建生成的 `dist/payload-v3.2.0/`。
 
 ---
 

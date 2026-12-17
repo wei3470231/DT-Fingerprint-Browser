@@ -61,20 +61,24 @@ function resolveNavUrl(rawUrl) {
   if (s === 'dt://fingerprint-test' || s === 'dt://test' || s === 'about:fingerprint' || s === '') {
     return LOCAL_TEST_PAGE_URL;
   }
-  // 已包含已知合法协议头或 about: 页面
-  if (/^(https?|about|chrome-extension|file|dt|data|blob):\/\//i.test(s) || s === 'about:blank') {
+  // 已包含已知合法协议头或 about:/data:/blob: 页面
+  if (/^(https?|chrome-extension|file|dt):\/\//i.test(s) || /^(about|data|blob):/i.test(s)) {
     return s;
   }
   // 本地回路 IP 或 localhost
-  if (/^(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?(\/.*)?$/i.test(s)) {
+  if (/^(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?([/?#].*)?$/i.test(s)) {
+    return 'http://' + s;
+  }
+  // 方括号 IPv6 地址格式：[::1](:port)?(/path)?
+  if (/^\[[0-9a-f:]+\](:\d+)?([/?#].*)?$/i.test(s)) {
     return 'http://' + s;
   }
   // IPv4 地址格式：xxx.xxx.xxx.xxx(:port)?(/path)?
-  if (/^(\d{1,3}\.){3}\d{1,3}(:\d+)?(\/.*)?$/.test(s)) {
+  if (/^(\d{1,3}\.){3}\d{1,3}(:\d+)?([/?#].*)?$/.test(s)) {
     return 'http://' + s;
   }
   // 常见主域名格式：如 baidu.com, www.google.com, whoer.net/zh, test.co.uk:8080
-  if (/^([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}(:\d+)?(\/.*)?$/i.test(s)) {
+  if (/^([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}(:\d+)?([/?#].*)?$/i.test(s)) {
     return 'https://' + s;
   }
   // 搜索词回退
@@ -400,8 +404,14 @@ function doNotifyShell() {
   if (!shellView || !shellView.webContents || shellView.webContents.isDestroyed()) return;
   const isLocalTest = (u) => Boolean(u && (u === LOCAL_TEST_PAGE_URL || (u.startsWith('file:') && u.includes('testing/index.html'))));
 
-  // 关键保护：彻底过滤掉已被销毁的标签页，杜绝 CDP / Playwright 关闭时引发 destroyed 异常
-  tabs = tabs.filter(t => t.view && t.view.webContents && !t.view.webContents.isDestroyed());
+  // 关键保护：清理已被销毁的标签页（释放计时器、子视图并切换活跃标签）
+  const deadTabs = tabs.filter(t => !t.view || !t.view.webContents || t.view.webContents.isDestroyed());
+  if (deadTabs.length > 0) {
+    for (const dead of deadTabs) {
+      closeTab(dead.id, true);
+    }
+    if (isWindowClosing || !mainWindow || mainWindow.isDestroyed()) return;
+  }
 
   const tabStates = tabs.map(t => {
     let curUrl = t.initialUrl || '';
@@ -490,15 +500,18 @@ async function dispatchNativePhysicalClick(wc, x, y) {
   const clickY = Math.round(y);
 
   // 优先策略 1: 使用 Electron 内置 Debugger 协议派发底层 Input.dispatchMouseEvent (天然支持跨域 OOPIF Iframe 穿透，isTrusted: true)
+  let attachedByUs = false;
   try {
     if (!wc.debugger.isAttached()) {
       try {
         wc.debugger.attach('1.3');
+        attachedByUs = true;
       } catch (attErr) {}
     }
     if (wc.debugger.isAttached()) {
       await wc.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x: clickX, y: clickY });
       await new Promise(r => setTimeout(r, 35));
+      if (wc.isDestroyed()) return;
       await wc.debugger.sendCommand('Input.dispatchMouseEvent', {
         type: 'mousePressed',
         x: clickX,
@@ -507,6 +520,7 @@ async function dispatchNativePhysicalClick(wc, x, y) {
         clickCount: 1
       });
       await new Promise(r => setTimeout(r, 70 + Math.floor(Math.random() * 40)));
+      if (wc.isDestroyed()) return;
       await wc.debugger.sendCommand('Input.dispatchMouseEvent', {
         type: 'mouseReleased',
         x: clickX,
@@ -519,12 +533,18 @@ async function dispatchNativePhysicalClick(wc, x, y) {
     }
   } catch (cdpErr) {
     console.warn('[CDP Dispatch Fallback]', cdpErr.message);
+  } finally {
+    if (attachedByUs && !wc.isDestroyed() && wc.debugger.isAttached()) {
+      try { wc.debugger.detach(); } catch (_) {}
+    }
   }
 
   // 备用策略 2: sendInputEvent 模拟输入
+  if (wc.isDestroyed()) return;
   try {
     wc.sendInputEvent({ type: 'mouseMove', x: clickX, y: clickY });
     await new Promise(r => setTimeout(r, 35));
+    if (wc.isDestroyed()) return;
     wc.sendInputEvent({
       type: 'mouseDown',
       x: clickX,
@@ -533,6 +553,7 @@ async function dispatchNativePhysicalClick(wc, x, y) {
       clickCount: 1
     });
     await new Promise(r => setTimeout(r, 80));
+    if (wc.isDestroyed()) return;
     wc.sendInputEvent({
       type: 'mouseUp',
       x: clickX,
@@ -577,17 +598,18 @@ function injectSyncCapture(wc) {
   if (!isSyncMaster || !wc || wc.isDestroyed()) return;
   wc.executeJavaScript(`
     (() => {
+      window.__dt_sync_active = true;
       if (window.__dt_sync_listener_set) return;
       window.__dt_sync_listener_set = true;
       window.addEventListener('click', (e) => {
-        if (!e.isTrusted) return;
+        if (!window.__dt_sync_active || !e.isTrusted) return;
         const xRatio = e.clientX / Math.max(1, window.innerWidth);
         const yRatio = e.clientY / Math.max(1, window.innerHeight);
         console.log('__DT_SYNC_CLICK__:' + JSON.stringify({ xRatio, yRatio }));
       }, true);
       let lastWheel = 0;
       window.addEventListener('wheel', (e) => {
-        if (!e.isTrusted) return;
+        if (!window.__dt_sync_active || !e.isTrusted) return;
         const now = Date.now();
         if (now - lastWheel < 40) return;
         lastWheel = now;
@@ -613,34 +635,56 @@ function setupTabListeners(tabItem) {
   // 绑定 F12 开发者工具尺寸 (800*600) 与居中监听
   attachDevToolsHandler(view.webContents);
 
-  // 网页快捷键支持 (Ctrl+T, Ctrl+W, Ctrl+R, F5, F12 等)
+  // 网页快捷键支持 (Ctrl+T, Ctrl+W, Ctrl+R, F5, F12 等) 与主控端键鼠同步广播
   view.webContents.on('before-input-event', (event, input) => {
-    if (input.type !== 'keyDown') return;
     const isCtrl = input.control || input.meta;
-    if (isCtrl && input.key.toLowerCase() === 't') {
-      event.preventDefault();
-      createTab(LOCAL_TEST_PAGE_URL);
-    } else if (isCtrl && input.key.toLowerCase() === 'w') {
-      event.preventDefault();
-      closeTab(tabId);
-    } else if (isCtrl && input.key.toLowerCase() === 'r') {
-      event.preventDefault();
-      triggerTabReload(tabItem);
-    } else if (input.key === 'F5') {
-      event.preventDefault();
-      triggerTabReload(tabItem);
-    } else if (input.key === 'F12') {
-      event.preventDefault();
-      view.webContents.isDevToolsOpened() ? view.webContents.closeDevTools() : view.webContents.openDevTools({ mode: 'detach' });
-    } else if (isCtrl && input.key.toLowerCase() === 'd') {
-      event.preventDefault();
-      if (shellView && !shellView.webContents.isDestroyed()) {
-        shellView.webContents.send('trigger-bookmark-current');
+    const lowerKey = (input.key || '').toLowerCase();
+    let handledChromeShortcut = false;
+
+    if (input.type === 'keyDown') {
+      if (isCtrl && lowerKey === 't') {
+        event.preventDefault();
+        createTab(LOCAL_TEST_PAGE_URL);
+        handledChromeShortcut = true;
+      } else if (isCtrl && lowerKey === 'w') {
+        event.preventDefault();
+        closeTab(tabId);
+        handledChromeShortcut = true;
+      } else if (isCtrl && lowerKey === 'r') {
+        event.preventDefault();
+        triggerTabReload(tabItem);
+        if (isSyncMaster && tabItem.id === activeTabId) {
+          sendHubMessage({ action: 'sync-event', envId: currentEnv.id, payload: { type: 'reload' } });
+        }
+        handledChromeShortcut = true;
+      } else if (input.key === 'F5') {
+        event.preventDefault();
+        triggerTabReload(tabItem);
+        if (isSyncMaster && tabItem.id === activeTabId) {
+          sendHubMessage({ action: 'sync-event', envId: currentEnv.id, payload: { type: 'reload' } });
+        }
+        handledChromeShortcut = true;
+      } else if (input.key === 'F12') {
+        event.preventDefault();
+        view.webContents.isDevToolsOpened() ? view.webContents.closeDevTools() : view.webContents.openDevTools({ mode: 'detach' });
+        handledChromeShortcut = true;
+      } else if (isCtrl && lowerKey === 'd') {
+        event.preventDefault();
+        if (shellView && !shellView.webContents.isDestroyed()) {
+          shellView.webContents.send('trigger-bookmark-current');
+        }
+        handledChromeShortcut = true;
       }
     }
 
-    // 键鼠同步器：主控窗口按键广播
-    if (isSyncMaster && !isCtrl && input.key) {
+    // 键鼠同步器：主控窗口当前标签页按键广播（包含 keyDown/keyUp 及修饰键，允许 Ctrl+A/C/V/X/Z）
+    if (isSyncMaster && tabItem.id === activeTabId && !handledChromeShortcut && input.key &&
+        (input.type === 'keyDown' || input.type === 'keyUp')) {
+      const modifiers = [];
+      if (input.shift) modifiers.push('shift');
+      if (input.control) modifiers.push('control');
+      if (input.alt) modifiers.push('alt');
+      if (input.meta) modifiers.push('meta');
       sendHubMessage({
         action: 'sync-event',
         envId: currentEnv.id,
@@ -648,7 +692,8 @@ function setupTabListeners(tabItem) {
           type: 'key',
           keyCode: input.key,
           isDown: input.type === 'keyDown',
-          text: input.key
+          text: isCtrl || input.alt ? '' : input.key,
+          modifiers
         }
       });
     }
@@ -749,13 +794,25 @@ function setupTabListeners(tabItem) {
     // 基础导航
     menuTemplate.push({
       label: '后退',
-      enabled: view.webContents.navigationHistory.canGoBack(),
-      click: () => view.webContents.navigationHistory.back()
+      enabled: view.webContents.navigationHistory?.canGoBack?.() || false,
+      click: () => {
+        if (typeof view.webContents.navigationHistory?.goBack === 'function') {
+          view.webContents.navigationHistory.goBack();
+        } else {
+          view.webContents.goBack();
+        }
+      }
     });
     menuTemplate.push({
       label: '前进',
-      enabled: view.webContents.navigationHistory.canGoForward(),
-      click: () => view.webContents.navigationHistory.forward()
+      enabled: view.webContents.navigationHistory?.canGoForward?.() || false,
+      click: () => {
+        if (typeof view.webContents.navigationHistory?.goForward === 'function') {
+          view.webContents.navigationHistory.goForward();
+        } else {
+          view.webContents.goForward();
+        }
+      }
     });
     menuTemplate.push({
       label: '重新加载 (Reload)',
@@ -818,14 +875,14 @@ function setupTabListeners(tabItem) {
         console.warn('[DT Click Error]', err.message);
       }
     } else if (rawMsg.startsWith('__DT_SYNC_CLICK__:')) {
-      if (isSyncMaster) {
+      if (isSyncMaster && tabItem.id === activeTabId) {
         try {
           const p = JSON.parse(rawMsg.slice('__DT_SYNC_CLICK__:'.length));
           sendHubMessage({ action: 'sync-event', envId: currentEnv.id, payload: { type: 'click', ...p } });
         } catch (_) {}
       }
     } else if (rawMsg.startsWith('__DT_SYNC_WHEEL__:')) {
-      if (isSyncMaster) {
+      if (isSyncMaster && tabItem.id === activeTabId) {
         try {
           const p = JSON.parse(rawMsg.slice('__DT_SYNC_WHEEL__:'.length));
           sendHubMessage({ action: 'sync-event', envId: currentEnv.id, payload: { type: 'scroll', ...p } });
@@ -846,6 +903,15 @@ function setupTabListeners(tabItem) {
       injectSyncCapture(view.webContents);
     }
     injectBlockDialogs(view.webContents);
+  });
+
+  // 拦截页面内跳转至内部协议 dt://fingerprint-test / dt://test / about:fingerprint
+  view.webContents.on('will-navigate', (event, targetUrl) => {
+    if (targetUrl === 'dt://fingerprint-test' || targetUrl === 'dt://test' || targetUrl === 'about:fingerprint') {
+      event.preventDefault();
+      markTabLoading(tabItem, 'dt://fingerprint-test');
+      view.webContents.loadURL(LOCAL_TEST_PAGE_URL).catch(() => {});
+    }
   });
 
   // 监听导航和加载事件：支持多框架递归彻底完成检测
@@ -879,10 +945,16 @@ function setupTabListeners(tabItem) {
 
     // 关键优化：若非内部自测页，且是主框架真正无法打开时，才展示友好诊断页
     if (validatedURL && !validatedURL.includes('testing/index.html') && !validatedURL.startsWith('devtools://') && !validatedURL.startsWith('data:')) {
-      const escapedUrl = validatedURL.replace(/[<>"']/g, '');
+      const escapeHtml = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+      const escapedUrl = escapeHtml(validatedURL);
+      const escapedDesc = escapeHtml(errorDescription || '连接超时或未响应');
       const isProxyUsed = isCurrentlyUsingProxy;
-      const proxyInfo = currentEnv.proxy && currentEnv.proxy.host ? `${currentEnv.proxy.type}://${currentEnv.proxy.host}:${currentEnv.proxy.port}` : '直连';
-      const errorHtml = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>无法访问此网站</title><style>body{margin:0;padding:40px 24px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#0f172a;color:#f1f5f9;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:80vh;box-sizing:border-box}.card{background:#1e293b;border:1px solid #334155;border-radius:12px;padding:32px;max-width:580px;width:100%;box-shadow:0 10px 25px -5px rgba(0,0,0,0.5)}h2{margin:0 0 12px;font-size:20px;color:#f87171;display:flex;align-items:center;gap:8px}p{margin:0 0 16px;font-size:14px;color:#94a3b8;line-height:1.6}.url-box{background:#090d16;border:1px solid #1e293b;padding:8px 12px;border-radius:6px;font-family:monospace;font-size:13px;color:#38bdf8;word-break:break-all;margin-bottom:20px}.info-badge{display:inline-block;padding:4px 10px;background:rgba(56,189,248,0.12);color:#38bdf8;border-radius:4px;font-size:12px;margin-bottom:20px}.btn-group{display:flex;gap:12px}button{background:#2563eb;color:#fff;border:none;padding:9px 18px;border-radius:6px;font-size:13px;font-weight:500;cursor:pointer;transition:background 0.15s}button:hover{background:#1d4ed8}button.sec{background:#334155;color:#e2e8f0}button.sec:hover{background:#475569}</style></head><body><div class="card"><h2>⚠️ 无法连接到此网站</h2><div class="url-box">${escapedUrl}</div><p>网络错误代码：<strong>${errorDescription || '连接超时或未响应'}</strong> (${errorCode})</p><div class="info-badge">当前网络模式：${isProxyUsed ? '代理通道 (' + proxyInfo + ')' : '本地直连'}</div><p>排查建议：<br>1. 若开启了代理，请检查顶栏代理开关是否可用，可临时取消勾选【使用代理】尝试直连；<br>2. 检查网络连通性或域名拼写是否正确。</p><div class="btn-group"><button onclick="location.reload()">🔄 重新加载</button><button class="sec" onclick="location.href='dt://fingerprint-test'">🏠 返回本地指纹自测页</button></div></div></body></html>`;
+      const proxyInfo = escapeHtml(currentEnv.proxy && currentEnv.proxy.host ? `${currentEnv.proxy.type}://${currentEnv.proxy.host}:${currentEnv.proxy.port}` : '直连');
+      const retryTarget = /^https?:\/\//i.test(validatedURL) ? validatedURL : null;
+      const retryScript = retryTarget
+        ? `const retryUrl=${JSON.stringify(retryTarget).replace(/</g, '\\u003c')};document.getElementById('retryBtn').addEventListener('click',()=>{location.href=retryUrl;});`
+        : `document.getElementById('retryBtn').addEventListener('click',()=>{history.back();});`;
+      const errorHtml = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>无法访问此网站</title><style>body{margin:0;padding:40px 24px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#0f172a;color:#f1f5f9;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:80vh;box-sizing:border-box}.card{background:#1e293b;border:1px solid #334155;border-radius:12px;padding:32px;max-width:580px;width:100%;box-shadow:0 10px 25px -5px rgba(0,0,0,0.5)}h2{margin:0 0 12px;font-size:20px;color:#f87171;display:flex;align-items:center;gap:8px}p{margin:0 0 16px;font-size:14px;color:#94a3b8;line-height:1.6}.url-box{background:#090d16;border:1px solid #1e293b;padding:8px 12px;border-radius:6px;font-family:monospace;font-size:13px;color:#38bdf8;word-break:break-all;margin-bottom:20px}.info-badge{display:inline-block;padding:4px 10px;background:rgba(56,189,248,0.12);color:#38bdf8;border-radius:4px;font-size:12px;margin-bottom:20px}.btn-group{display:flex;gap:12px}button{background:#2563eb;color:#fff;border:none;padding:9px 18px;border-radius:6px;font-size:13px;font-weight:500;cursor:pointer;transition:background 0.15s}button:hover{background:#1d4ed8}button.sec{background:#334155;color:#e2e8f0}button.sec:hover{background:#475569}</style></head><body><div class="card"><h2>⚠️ 无法连接到此网站</h2><div class="url-box">${escapedUrl}</div><p>网络错误代码：<strong>${escapedDesc}</strong> (${Number(errorCode)})</p><div class="info-badge">当前网络模式：${isProxyUsed ? '代理通道 (' + proxyInfo + ')' : '本地直连'}</div><p>排查建议：<br>1. 若开启了代理，请检查顶栏代理开关是否可用，可临时取消勾选【使用代理】尝试直连；<br>2. 检查网络连通性或域名拼写是否正确。</p><div class="btn-group"><button id="retryBtn">🔄 重新加载</button><button class="sec" onclick="location.href='dt://fingerprint-test'">🏠 返回本地指纹自测页</button></div></div><script>${retryScript}</script></body></html>`;
       try {
         view.webContents.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(errorHtml));
       } catch (_) {}
@@ -893,7 +965,7 @@ function setupTabListeners(tabItem) {
     if (tabItem.pendingNavUrl && urlsMatch(navUrl, tabItem.pendingNavUrl)) {
       tabItem.pendingNavUrl = null;
     }
-    if (isSyncMaster && navUrl && !navUrl.startsWith('devtools://')) {
+    if (isSyncMaster && tabItem.id === activeTabId && navUrl && !navUrl.startsWith('devtools://') && !navUrl.startsWith('data:')) {
       sendHubMessage({ action: 'sync-event', envId: currentEnv.id, payload: { type: 'navigate', url: navUrl } });
     }
     notifyShell();
@@ -904,7 +976,7 @@ function setupTabListeners(tabItem) {
     if (tabItem.pendingNavUrl && urlsMatch(navUrl, tabItem.pendingNavUrl)) {
       tabItem.pendingNavUrl = null;
     }
-    if (isSyncMaster && navUrl && !navUrl.startsWith('devtools://')) {
+    if (isSyncMaster && isMainFrame && tabItem.id === activeTabId && navUrl && !navUrl.startsWith('devtools://') && !navUrl.startsWith('data:')) {
       sendHubMessage({ action: 'sync-event', envId: currentEnv.id, payload: { type: 'navigate', url: navUrl } });
     }
     notifyShell();
@@ -1097,12 +1169,51 @@ async function configureSession(ses, config) {
   effectiveBrowserUa = applySessionFingerprint(ses, config);
   app.userAgentFallback = effectiveBrowserUa;
   ses.setPermissionCheckHandler(() => false);
-
-  // 注入待应用的导入 Cookie
-  await applyPendingCookies(ses, config.id || currentEnv.id);
 }
 
-// 检查并自动导入待处理 Cookie
+async function injectCookiesToSession(ses, cookies) {
+  if (!Array.isArray(cookies) || cookies.length === 0) return { imported: 0, failed: 0 };
+  const validSameSite = new Set(['unspecified', 'no_restriction', 'lax', 'strict']);
+  let imported = 0;
+  let failed = 0;
+  for (const c of cookies) {
+    if (!c || !c.name) {
+      failed++;
+      continue;
+    }
+    try {
+      const details = {
+        url: buildCookieUrl(c),
+        name: String(c.name),
+        value: c.value != null ? String(c.value) : '',
+        path: c.path || '/',
+        secure: Boolean(c.secure) || String(c.name).startsWith('__Host-') || String(c.name).startsWith('__Secure-'),
+        httpOnly: Boolean(c.httpOnly)
+      };
+      // __Host- 前缀 Cookie 或显式 hostOnly Cookie 不能携带 domain 属性，否则 Chromium 直接拒收
+      if (!c.hostOnly && !String(c.name).startsWith('__Host-') && c.domain) {
+        details.domain = c.domain;
+      }
+      if (typeof c.sameSite === 'string' && validSameSite.has(c.sameSite)) {
+        details.sameSite = c.sameSite;
+        if (c.sameSite === 'no_restriction') details.secure = true;
+      }
+      if (typeof c.expirationDate === 'number' && Number.isFinite(c.expirationDate) && c.expirationDate > 0) {
+        details.expirationDate = c.expirationDate;
+      }
+      await ses.cookies.set(details);
+      imported++;
+    } catch (_) {
+      failed++;
+    }
+  }
+  if (imported > 0 && typeof ses.cookies.flushStore === 'function') {
+    await ses.cookies.flushStore().catch(() => {});
+  }
+  return { imported, failed };
+}
+
+// 检查并自动导入待处理 Cookie（仅对环境专属分区会话执行一次）
 async function applyPendingCookies(ses, envId) {
   if (!envId) return;
   const pendingFile = path.join(PROFILES_DIR, envId, 'pending_cookies.json');
@@ -1111,21 +1222,8 @@ async function applyPendingCookies(ses, envId) {
     const raw = fs.readFileSync(pendingFile, 'utf8');
     const cookies = JSON.parse(raw);
     if (Array.isArray(cookies) && cookies.length > 0) {
-      for (const c of cookies) {
-        try {
-          await ses.cookies.set({
-            url: buildCookieUrl(c),
-            name: c.name,
-            value: c.value,
-            domain: c.domain,
-            path: c.path || '/',
-            secure: Boolean(c.secure),
-            httpOnly: Boolean(c.httpOnly),
-            expirationDate: c.expirationDate
-          });
-        } catch (_) {}
-      }
-      console.log(`[Cookie Import] 环境 ${envId} 启动时已自动导入 ${cookies.length} 条 Cookie`);
+      const { imported, failed } = await injectCookiesToSession(ses, cookies);
+      console.log(`[Cookie Import] 环境 ${envId} 启动时已自动导入 ${imported}/${cookies.length} 条 Cookie${failed ? ` (失败 ${failed} 条)` : ''}`);
     }
     fs.unlinkSync(pendingFile);
   } catch (e) {
@@ -1149,6 +1247,7 @@ function sendHubMessage(msg) {
 
 // 核心修复：建立严格单例重连调度，彻底根除 error + close 连续触发引发的 2^N 级几何重连风暴与 2 分钟卡顿假死
 function scheduleHubReconnect(delayMs = 3000) {
+  if (isWindowClosing) return;
   if (hubReconnectTimer) return;
   if (hubSocket) {
     try {
@@ -1160,11 +1259,12 @@ function scheduleHubReconnect(delayMs = 3000) {
   isHubConnecting = false;
   hubReconnectTimer = setTimeout(() => {
     hubReconnectTimer = null;
-    connectToHub();
+    if (!isWindowClosing) connectToHub();
   }, delayMs);
 }
 
 function connectToHub() {
+  if (isWindowClosing) return;
   if (hubSocket && !hubSocket.destroyed) return;
   if (isHubConnecting) return;
   if (hubReconnectTimer) {
@@ -1175,6 +1275,10 @@ function connectToHub() {
   isHubConnecting = true;
   try {
     const socket = net.connect(PIPE_PATH, () => {
+      if (isWindowClosing) {
+        try { socket.destroy(); } catch (_) {}
+        return;
+      }
       isHubConnecting = false;
       hubSocket = socket;
       sendHubMessage({
@@ -1183,9 +1287,10 @@ function connectToHub() {
       });
     });
 
+    socket.setEncoding('utf8');
     let buffer = '';
     socket.on('data', (chunk) => {
-      buffer += chunk.toString('utf8');
+      buffer += chunk;
       const lines = buffer.split('\n');
       buffer = lines.pop();
 
@@ -1232,22 +1337,9 @@ async function handleHubMessage(msg) {
   } else if (action === 'set-cookies') {
     try {
       const ses = getEnvSession();
-      const cookies = payload || [];
-      for (const c of cookies) {
-        try {
-          await ses.cookies.set({
-            url: buildCookieUrl(c),
-            name: c.name,
-            value: c.value,
-            domain: c.domain,
-            path: c.path || '/',
-            secure: Boolean(c.secure),
-            httpOnly: Boolean(c.httpOnly),
-            expirationDate: c.expirationDate
-          });
-        } catch (_) {}
-      }
-      sendHubMessage({ msgId, payload: { success: true, count: cookies.length } });
+      const cookies = Array.isArray(payload) ? payload : [];
+      const { imported, failed } = await injectCookiesToSession(ses, cookies);
+      sendHubMessage({ msgId, payload: { success: true, count: imported, total: cookies.length, failed } });
     } catch (err) {
       sendHubMessage({ msgId, error: err.message });
     }
@@ -1259,6 +1351,12 @@ async function handleHubMessage(msg) {
       for (const t of tabs) {
         if (t.view && t.view.webContents && !t.view.webContents.isDestroyed()) {
           injectSyncCapture(t.view.webContents);
+        }
+      }
+    } else if (oldMaster && !isSyncMaster) {
+      for (const t of tabs) {
+        if (t.view && t.view.webContents && !t.view.webContents.isDestroyed()) {
+          t.view.webContents.executeJavaScript('window.__dt_sync_active = false;', true).catch(() => {});
         }
       }
     }
@@ -1275,40 +1373,51 @@ async function handleDispatchedSyncEvent(evt) {
   const wc = activeTab.view.webContents;
 
   if (evt.type === 'navigate' && evt.url) {
-    activeTab.pendingNavUrl = evt.url;
-    markTabLoading(activeTab, evt.url);
+    const resolvedUrl = resolveNavUrl(evt.url);
+    activeTab.pendingNavUrl = resolvedUrl;
+    markTabLoading(activeTab, resolvedUrl);
     notifyShell();
-    wc.loadURL(evt.url).catch(() => {});
+    wc.loadURL(resolvedUrl).catch(() => {});
   } else if (evt.type === 'reload') {
     markTabLoading(activeTab);
     wc.reload();
   } else if (evt.type === 'scroll') {
-    if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isMinimized()) {
       const [width, height] = mainWindow.getContentSize();
-      wc.sendInputEvent({
-        type: 'mouseWheel',
-        x: Math.round(evt.xRatio * width),
-        y: Math.round(evt.yRatio * (height - SHELL_HEIGHT)),
-        deltaX: evt.deltaX,
-        deltaY: evt.deltaY
-      });
+      const contentH = height - SHELL_HEIGHT;
+      if (width > 0 && contentH > 0) {
+        // Electron sendInputEvent mouseWheel uses opposite sign convention from DOM WheelEvent.deltaX/deltaY.
+        wc.sendInputEvent({
+          type: 'mouseWheel',
+          x: Math.max(0, Math.min(width - 1, Math.round(evt.xRatio * width))),
+          y: Math.max(0, Math.min(contentH - 1, Math.round(evt.yRatio * contentH))),
+          deltaX: Math.round(-(evt.deltaX || 0)),
+          deltaY: Math.round(-(evt.deltaY || 0))
+        });
+      }
     }
   } else if (evt.type === 'click') {
-    if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isMinimized()) {
       const [width, height] = mainWindow.getContentSize();
-      const targetX = Math.round(evt.xRatio * width);
-      const targetY = Math.round(evt.yRatio * (height - SHELL_HEIGHT));
-      dispatchSyncClick(wc, targetX, targetY);
+      const contentH = height - SHELL_HEIGHT;
+      if (width > 0 && contentH > 0) {
+        const targetX = Math.max(0, Math.min(width - 1, Math.round(evt.xRatio * width)));
+        const targetY = Math.max(0, Math.min(contentH - 1, Math.round(evt.yRatio * contentH)));
+        dispatchSyncClick(wc, targetX, targetY);
+      }
     }
   } else if (evt.type === 'key') {
+    const modifiers = Array.isArray(evt.modifiers) ? evt.modifiers : [];
     wc.sendInputEvent({
       type: evt.isDown ? 'keyDown' : 'keyUp',
-      keyCode: evt.keyCode
+      keyCode: evt.keyCode,
+      modifiers
     });
-    if (evt.isDown && evt.text && evt.text.length === 1) {
+    if (evt.isDown && evt.text && evt.text.length === 1 && !modifiers.includes('control') && !modifiers.includes('meta') && !modifiers.includes('alt')) {
       wc.sendInputEvent({
         type: 'char',
-        keyCode: evt.text
+        keyCode: evt.text,
+        modifiers
       });
     }
   }
@@ -1330,22 +1439,25 @@ async function applyHotFingerprint(config) {
   currentEnv.timezone = config.timezone;
 
   // 指纹在渲染进程启动时下发。保留标签历史并使用同一持久化会话重建内容视图。
-  const activeIndex = tabs.findIndex(tab => tab.id === activeTabId);
   const previousTabs = tabs.splice(0);
   const renderers = new Set();
   const snapshots = [];
+  let restoredActiveIndex = -1;
   for (const tab of previousTabs) {
     clearTimeout(tab.checkTimer);
     clearTimeout(tab.safetyTimer);
-    const contents = tab.view.webContents;
-    if (contents.isDestroyed()) continue;
-    for (const frame of contents.mainFrame.framesInSubtree) renderers.add(frame.osProcessId);
+    const contents = tab.view?.webContents;
+    if (!contents || contents.isDestroyed()) continue;
+    if (tab.id === activeTabId) restoredActiveIndex = snapshots.length;
+    if (contents.mainFrame?.framesInSubtree) {
+      for (const frame of contents.mainFrame.framesInSubtree) renderers.add(frame.osProcessId);
+    }
     const history = contents.navigationHistory;
     snapshots.push({
       url: tab.pendingNavUrl || contents.getURL() || tab.initialUrl,
       history: tab.pendingNavUrl ? undefined : { entries: history.getAllEntries(), index: history.getActiveIndex() },
     });
-    mainWindow.contentView.removeChildView(tab.view);
+    try { mainWindow.contentView.removeChildView(tab.view); } catch (_) {}
     contents.close();
   }
   const deadline = Date.now() + 5000;
@@ -1354,7 +1466,7 @@ async function applyHotFingerprint(config) {
   }
   if (isWindowClosing || !mainWindow || mainWindow.isDestroyed()) return;
   const restored = await Promise.all(snapshots.map(tab => createTab(tab.url, tab.history)));
-  if (restored[activeIndex]) switchTab(restored[activeIndex].id);
+  if (restoredActiveIndex >= 0 && restored[restoredActiveIndex]) switchTab(restored[restoredActiveIndex].id);
   notifyShell();
   console.log('[Hot Update] 窗口已热加载新指纹');
 }
@@ -1363,6 +1475,7 @@ app.whenReady().then(async () => {
   await updateSessionProxy(userWantsProxy);
   await configureSession(session.defaultSession, currentEnv);
   await configureSession(getEnvSession(), currentEnv);
+  await applyPendingCookies(getEnvSession(), currentEnv.id);
   const cloudSessionFile = path.join(absUserData, 'cloud-session-cookies.json');
   if (envId && fs.existsSync(cloudSessionFile)) {
     try {
@@ -1373,9 +1486,23 @@ app.whenReady().then(async () => {
     }
   }
 
-  // 代理用户名密码认证
-  app.on('login', (event, webContents, request, authInfo, callback) => {
-    if (authInfo.isProxy && currentEnv.proxy && currentEnv.proxy.username) {
+  // 代理用户名密码认证（限制同一代理短时间内重复 407 认证重试次数，防止账号错误触发死循环）
+  const proxyAuthAttempts = new Map();
+  app.on('login', (event, _webContents, request, authInfo, callback) => {
+    if (authInfo.isProxy && isCurrentlyUsingProxy && currentEnv.proxy && currentEnv.proxy.username) {
+      const key = `${authInfo.host || ''}:${authInfo.port || ''}:${request?.url || ''}`;
+      const now = Date.now();
+      const entry = proxyAuthAttempts.get(key);
+      const count = (entry && now - entry.ts < 10000) ? entry.count + 1 : 1;
+      proxyAuthAttempts.set(key, { count, ts: now });
+      if (proxyAuthAttempts.size > 100) {
+        for (const [k, v] of proxyAuthAttempts.entries()) {
+          if (now - v.ts > 15000) proxyAuthAttempts.delete(k);
+        }
+      }
+      if (count > 2) {
+        return; // 凭证被上游反复拒绝，停止继续提交以免死循环
+      }
       event.preventDefault();
       callback(currentEnv.proxy.username, currentEnv.proxy.password || '');
     }
@@ -1552,10 +1679,11 @@ if (typeof chrome !== 'undefined') {
   }
 
   function saveWindowState() {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isMinimized()) return;
     try {
       const isMaximized = mainWindow.isMaximized();
       const bounds = isMaximized ? mainWindow.getNormalBounds() : mainWindow.getBounds();
+      if (!bounds || bounds.width < 200 || bounds.height < 200) return;
       const state = {
         x: bounds.x,
         y: bounds.y,
@@ -1583,7 +1711,7 @@ if (typeof chrome !== 'undefined') {
 
   // 1. 优先注册并即时绑定 Shell IPC 操作 (确保在任何标签页或 Shell 就绪前立刻可用)
   ipcMain.on('action-new-tab', () => createTab(LOCAL_TEST_PAGE_URL));
-  ipcMain.on('action-new-tab-url', (_event, u) => createTab(resolveNavUrl(u)));
+  ipcMain.on('action-new-tab-url', (_event, u) => { if (u) createTab(resolveNavUrl(u)); });
   ipcMain.on('action-close-tab', (_event, tabId) => closeTab(tabId));
   ipcMain.on('action-switch-tab', (_event, tabId) => switchTab(tabId));
   ipcMain.on('action-navigate', (_event, rawUrl) => {
@@ -1614,9 +1742,6 @@ if (typeof chrome !== 'undefined') {
 
       markTabLoading(activeTab, url);
       notifyShell();
-      if (isSyncMaster && url && !url.startsWith('devtools://')) {
-        sendHubMessage({ action: 'sync-event', envId: currentEnv.id, payload: { type: 'navigate', url } });
-      }
       activeTab.view.webContents.loadURL(url).catch(err => {
         if (activeTab.navSeq !== currentSeq) {
           return; // 已被新导航替代，忽略上一导航中断
@@ -1630,18 +1755,22 @@ if (typeof chrome !== 'undefined') {
   ipcMain.on('action-nav-back', () => {
     const activeTab = tabs.find(t => t.id === activeTabId);
     if (activeTab && activeTab.view && activeTab.view.webContents && !activeTab.view.webContents.isDestroyed()) {
-      if (activeTab.view.webContents.navigationHistory?.canGoBack()) {
+      const wc = activeTab.view.webContents;
+      if (wc.navigationHistory?.canGoBack()) {
         markTabLoading(activeTab);
-        activeTab.view.webContents.navigationHistory.back();
+        if (typeof wc.navigationHistory.goBack === 'function') wc.navigationHistory.goBack();
+        else wc.goBack();
       }
     }
   });
   ipcMain.on('action-nav-forward', () => {
     const activeTab = tabs.find(t => t.id === activeTabId);
     if (activeTab && activeTab.view && activeTab.view.webContents && !activeTab.view.webContents.isDestroyed()) {
-      if (activeTab.view.webContents.navigationHistory?.canGoForward()) {
+      const wc = activeTab.view.webContents;
+      if (wc.navigationHistory?.canGoForward()) {
         markTabLoading(activeTab);
-        activeTab.view.webContents.navigationHistory.forward();
+        if (typeof wc.navigationHistory.goForward === 'function') wc.navigationHistory.goForward();
+        else wc.goForward();
       }
     }
   });
@@ -1708,9 +1837,6 @@ if (typeof chrome !== 'undefined') {
   ipcMain.on('action-open-extension-page', (_event, targetUrl) => {
     if (targetUrl) createTab(targetUrl);
   });
-  ipcMain.on('action-new-tab-url', (_event, targetUrl) => {
-    if (targetUrl) createTab(targetUrl);
-  });
   ipcMain.on('action-save-bookmarks', (_event, bookmarks) => {
     if (Array.isArray(bookmarks)) {
       updateBookmarks(bookmarks).catch(error => console.error('保存书签失败:', error));
@@ -1730,16 +1856,23 @@ if (typeof chrome !== 'undefined') {
         click: () => {
           const activeTab = tabs.find(t => t.id === activeTabId);
           if (activeTab && bookmark.url && activeTab.view && activeTab.view.webContents && !activeTab.view.webContents.isDestroyed()) {
+            const targetUrl = resolveNavUrl(bookmark.url);
             activeTab.navSeq = (activeTab.navSeq || 0) + 1;
-            activeTab.pendingNavUrl = bookmark.url;
+            const currentSeq = activeTab.navSeq;
+            activeTab.pendingNavUrl = targetUrl;
             activeTab.checkCount = 0;
             try { activeTab.view.webContents.stop(); } catch (_) {}
             try { activeTab.view.webContents.executeJavaScript('window.stop();', true).catch(() => {}); } catch (_) {}
             if (activeTab.checkTimer) clearTimeout(activeTab.checkTimer);
             if (activeTab.safetyTimer) clearTimeout(activeTab.safetyTimer);
-            markTabLoading(activeTab, bookmark.url);
+            markTabLoading(activeTab, targetUrl);
             notifyShell();
-            activeTab.view.webContents.loadURL(bookmark.url).catch(() => {});
+            activeTab.view.webContents.loadURL(targetUrl).catch(err => {
+              if (activeTab.navSeq !== currentSeq) return;
+              console.error('加载书签页面出错:', err.message);
+              activeTab.pendingNavUrl = null;
+              scheduleTabLoadingCheck(activeTab);
+            });
           }
         }
       },
@@ -1987,7 +2120,6 @@ if (typeof chrome !== 'undefined') {
     isWindowClosing = true;
   });
 
-  mainWindow.on('resize', resizeViews);
   mainWindow.on('maximize', notifyShell);
   mainWindow.on('unmaximize', notifyShell);
   mainWindow.on('closed', () => {

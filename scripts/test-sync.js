@@ -157,14 +157,19 @@ async function runTest() {
   await new Promise(r => setTimeout(r, 200));
   assert(slave1Events.length === beforeCount, '非主控窗口非法伪造 sync-event 被 IPC Hub 严格拦截');
 
-  // 停止同步
-  hub.setSyncConfig({ enabled: false });
-  assert(!hub.getSyncStatus().enabled, '成功停止键鼠同步器');
+  // 5. 验证从属窗口全部断开时自动停止同步并通知主控端解除角色
+  console.log('\n[5/5] 验证从属窗口断开自动清理与自动停止同步...');
+  masterRoleMsg = null;
+  slaveWin1.client.destroy();
+  await new Promise(r => setTimeout(r, 150));
+  assert(hub.getSyncStatus().enabled === true && hub.getSyncStatus().slaveIds.length === 1, '单个从属断开后仍保留其余从属同步');
+  slaveWin2.client.destroy();
+  await new Promise(r => setTimeout(r, 150));
+  assert(hub.getSyncStatus().enabled === false && hub.getSyncStatus().slaveIds.length === 0, '全部从属断开后自动停止同步');
+  assert(masterRoleMsg && masterRoleMsg.isMaster === false, '全部从属断开后主控端自动收到 isMaster=false 通知');
 
   // 清理连接
   masterWin.client.destroy();
-  slaveWin1.client.destroy();
-  slaveWin2.client.destroy();
   await hub.stop();
 
   console.log('\n===============================================================');

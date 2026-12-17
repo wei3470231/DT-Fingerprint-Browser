@@ -6,7 +6,9 @@ const { isDeepStrictEqual } = require('node:util');
 const store = require('./src/manager/store');
 const { browserCoreName } = require('./src/shared/browser-core');
 const processManager = require('./src/manager/process-manager');
-const { ensureCore } = require('./scripts/runtime-path');
+const { ensureCore, installedChromiumVersion } = require('./scripts/runtime-path');
+const { effectiveUserAgent } = require('./src/shared/user-agent');
+const { chromiumSeed } = require('./src/shared/chromium-seed');
 
 const KNOWN_COMMANDS = new Set([
   'list', 'start', 'open', 'stop', 'close', 'status',
@@ -141,35 +143,95 @@ function requireStoppedChromiumForProxyChanges(env, updates, isJson) {
   process.exit(1);
 }
 
+const BOOLEAN_FLAGS = new Set([
+  'json', 'running', 'stopped', 'headless', 'all',
+  'clear', 'clear-proxy', 'clear-rotating', 'clear-ext',
+  'block', 'allow', 'block-dialogs', 'no-block-dialogs', 'allow-dialogs',
+  'no-port', 'disable-port',
+  'ws', 'http',
+  'add', 'delete', 'del', 'remove', 'rename', 'list', 'set', 'status',
+  'enable', 'on', 'disable', 'off',
+  'silent', 'minimized', 'hidden', 'gui', 'autostart',
+  'version', 'product-version', 'help'
+]);
+
+const VALUE_FLAGS = new Set([
+  'name', 'id', 'new-name', 'group', 'search', 'url', 'core',
+  'proxy', 'proxy-scope', 'proxy-rules', 'proxy-bypass', 'scope', 'rules', 'rule', 'bypass',
+  'file', 'path', 'rotating-file', 'rotating-proxy-file', 'rot-file',
+  'rotating-rules', 'rotating-proxy-rules', 'rot-rules', 'rotating-mode', 'mode',
+  'ext', 'extensions', 'lang', 'timezone', 'notes', 'names', 'ids', 'targets',
+  'title', 'browser', 'manager', 'key', 'browser-theme', 'manager-theme', 'font',
+  'args', 'custom-ua', 'ua'
+]);
+
+function isBooleanFlag(key, command) {
+  if (key === 'port') return command === 'cdp-url';
+  return BOOLEAN_FLAGS.has(key);
+}
+
+function isValueFlag(key, command) {
+  if (key === 'port') return command !== 'cdp-url';
+  return VALUE_FLAGS.has(key);
+}
+
+function parseBoolString(val) {
+  const lowered = String(val).trim().toLowerCase();
+  if (lowered === 'false' || lowered === '0' || lowered === 'no' || lowered === 'off') return false;
+  return true;
+}
+
 function parseArgs() {
   const rawArgs = process.argv.slice(2);
   const command = rawArgs[0];
   const options = {};
   const positional = [];
+  const missingValueFlags = [];
 
   for (let i = 1; i < rawArgs.length; i++) {
     const arg = rawArgs[i];
+    if (arg === '--') {
+      positional.push(...rawArgs.slice(i + 1));
+      break;
+    }
     if (arg.startsWith('--')) {
-      const key = arg.slice(2);
-      const eqIdx = key.indexOf('=');
+      const body = arg.slice(2);
+      const eqIdx = body.indexOf('=');
       if (eqIdx !== -1) {
-        options[key.slice(0, eqIdx)] = key.slice(eqIdx + 1).replace(/^["']|["']$/g, '');
+        const key = body.slice(0, eqIdx);
+        const val = body.slice(eqIdx + 1).replace(/^(['"])(.*)\1$/, '$2');
+        options[key] = isBooleanFlag(key, command) ? parseBoolString(val) : val;
       } else {
-        const next = rawArgs[i + 1];
-        if (next && !next.startsWith('--')) {
-          options[key] = next;
-          i++;
-        } else {
+        const key = body;
+        if (isBooleanFlag(key, command)) {
           options[key] = true;
+        } else if (isValueFlag(key, command)) {
+          const next = rawArgs[i + 1];
+          const nextIsAnotherFlag = next !== undefined && next.startsWith('--') &&
+            (key !== 'args' || isBooleanFlag(next.slice(2).split('=')[0], command) || isValueFlag(next.slice(2).split('=')[0], command));
+          if (next === undefined || nextIsAnotherFlag) {
+            missingValueFlags.push(key);
+          } else {
+            options[key] = next;
+            i++;
+          }
+        } else {
+          const next = rawArgs[i + 1];
+          if (next !== undefined && !next.startsWith('--')) {
+            options[key] = next;
+            i++;
+          } else {
+            options[key] = true;
+          }
         }
       }
-    } else if (arg.startsWith('-')) {
+    } else if (arg.startsWith('-') && arg.length > 1) {
       options[arg.slice(1)] = true;
     } else {
       positional.push(arg);
     }
   }
-  return { rawArgs, command, options, positional };
+  return { rawArgs, command, options, positional, missingValueFlags };
 }
 
 function settingsForCli(settings) {
@@ -179,16 +241,18 @@ function settingsForCli(settings) {
 }
 
 async function main() {
-  const { rawArgs, command, options, positional } = parseArgs();
+  const { rawArgs, command, options, positional, missingValueFlags } = parseArgs();
 
-  // 1. Chrome 兼容版本探测 (供 Selenium / Chromedriver / Playwright 检测)
-  if (rawArgs.includes('--version') || rawArgs.includes('-v') || rawArgs.includes('-V')) {
-    console.log('Google Chrome 152.0.7977.130');
-    return;
-  }
-  if (rawArgs.includes('--product-version')) {
-    console.log('152.0.7977.130');
-    return;
+  // 1. Chrome 兼容版本探测 (供 Selenium / Chromedriver / Playwright 检测，不劫持已知子命令参数)
+  if (!KNOWN_COMMANDS.has(command)) {
+    if (rawArgs.includes('--version') || rawArgs.includes('-v') || rawArgs.includes('-V')) {
+      console.log('Google Chrome 152.0.7977.130');
+      return;
+    }
+    if (rawArgs.includes('--product-version')) {
+      console.log('152.0.7977.130');
+      return;
+    }
   }
 
   // 2. 帮助提示
@@ -199,14 +263,15 @@ async function main() {
 
   // 2.5 管理器 GUI 启动分支 (显式请求启动图形界面)
   if (['gui', 'start-gui', 'manager'].includes(command) ||
-      (!KNOWN_COMMANDS.has(command) && ['--gui', '--minimized', '--silent'].includes(command))) {
+      (!KNOWN_COMMANDS.has(command) && ['--gui', '--minimized', '--silent', '--hidden', '--autostart'].includes(command))) {
     const cp = require('node:child_process');
     const isAsar = __filename.match(/^(.+?[/\\]app\.asar)(?:[/\\]|$)/i);
     const envVars = { ...process.env };
     delete envVars.ELECTRON_RUN_AS_NODE;
 
     const guiEntry = isAsar?.[1] || path.resolve(__dirname, 'src/gui/main.js');
-    const guiArgs = [guiEntry, ...rawArgs];
+    const mappedArgs = rawArgs.map(arg => (arg === '--silent' ? '--minimized' : arg));
+    const guiArgs = [guiEntry, ...mappedArgs];
     const child = cp.spawn(await ensureCore('electron'), guiArgs, {
       detached: true,
       stdio: 'ignore',
@@ -253,6 +318,12 @@ async function main() {
 
   const nameOrId = options.name || options.id;
   const isJson = Boolean(options.json);
+  if (missingValueFlags.length > 0) {
+    const msg = `参数 --${missingValueFlags[0]} 缺少有效取值`;
+    if (isJson) console.log(JSON.stringify({ code: 1, success: false, message: msg }));
+    else console.error(`【错误】${msg}`);
+    process.exit(1);
+  }
   await store.withStoreWrite(store.loadAll);
 
   switch (command) {
@@ -294,7 +365,10 @@ async function main() {
         const running = statusMap[env.id];
         const statusStr = running ? `🟢 运行中 [PID: ${running.pid} | CDP端口: ${running.port || '无'}]` : '⚪ 已停止';
         const fp = env.fp || {};
-        const hwStr = `${fp.navigator?.hardwareConcurrency || '?'}核 / ${fp.navigator?.deviceMemory || '?'}G / ${fp.webgl?.renderer ? fp.webgl.renderer.slice(0, 30) + '...' : '默认显卡'}`;
+        const runtimeCore = running?.core || env.browserCore;
+        const hwStr = runtimeCore === 'chromium'
+          ? `${fp.navigator?.hardwareConcurrency > 0 ? fp.navigator.hardwareConcurrency + '核（已应用）' : '使用内核默认 CPU 核心数'}；内存/显卡/分辨率由 Chromium 内核决定`
+          : `${fp.navigator?.hardwareConcurrency || '?'}核 / ${fp.navigator?.deviceMemory || '?'}G / ${fp.webgl?.renderer ? fp.webgl.renderer.slice(0, 30) + '...' : '默认显卡'}`;
         const proxyStr = env.proxy?.enabled ? `${env.proxy.type.toUpperCase()}://${env.proxy.host}:${env.proxy.port}` : '直连';
         const rotStr = env.rotatingProxy?.enabled ? ` | ⚡动态代理池: ${env.rotatingProxy.rules}` : '';
         const dialogStr = env.blockDialogs ? ' | 🛡️屏蔽弹窗' : '';
@@ -364,11 +438,19 @@ async function main() {
       console.log(`  数据目录: ${env.userDataDir}`);
       if (env.customArgs) console.log(`  自定义开关: ${env.customArgs}`);
       const fp = env.fp || {};
-      console.log(`  指纹种子: ${fp.seed || '-'}`);
-      console.log(`  操作系统/UA: ${fp.uaString || '-'}`);
-      console.log(`  CPU/内存: ${fp.navigator?.hardwareConcurrency || '?'}核 / ${fp.navigator?.deviceMemory || '?'}G`);
-      console.log(`  显卡渲染器: ${fp.webgl?.renderer || '-'}`);
-      console.log(`  屏幕分辨率: ${fp.screen ? `${fp.screen.width}x${fp.screen.height}` : '-'}`);
+      const isChromium = (runningInfo?.core || env.browserCore) === 'chromium';
+      console.log(`  指纹种子: ${isChromium ? (chromiumSeed(fp) ?? '-') : (fp.seed || '-')}`);
+      console.log(`  操作系统/UA: ${effectiveUserAgent(env, isChromium ? installedChromiumVersion() : process.versions.chrome) || '-'}`);
+      console.log(`  CPU核心: ${isChromium
+        ? (fp.navigator?.hardwareConcurrency > 0 ? `${fp.navigator.hardwareConcurrency}核（已应用）` : '使用内核默认值')
+        : `${fp.navigator?.hardwareConcurrency || '?'}核`}`);
+      if (isChromium) {
+        console.log('  内存/显卡/屏幕: 由 Chromium 内核决定');
+      } else {
+        console.log(`  内存: ${fp.navigator?.deviceMemory || '?'}G`);
+        console.log(`  显卡渲染器: ${fp.webgl?.renderer || '-'}`);
+        console.log(`  屏幕分辨率: ${fp.screen ? `${fp.screen.width}x${fp.screen.height}` : '-'}`);
+      }
       console.log(`  创建时间: ${env.createdAt || '-'}`);
       console.log(`  更新时间: ${env.updatedAt || '-'}\n`);
       break;
@@ -494,14 +576,21 @@ async function main() {
       if (options.group) {
         const allEnvs = store.loadAll().filter(e => (e.group || '默认分组') === options.group);
         let stopped = 0;
+        const errors = [];
         for (const e of allEnvs) {
           if (processManager.isRunning(e.id)) {
-            await processManager.stop(e.id);
-            stopped++;
+            try {
+              await processManager.stop(e.id);
+              stopped++;
+            } catch (err) {
+              errors.push({ id: e.id, name: e.name, error: err.message });
+            }
           }
         }
-        if (isJson) console.log(JSON.stringify({ code: 0, success: true, message: `已停止分组 "${options.group}" 下全部 ${stopped} 个环境`, count: stopped }));
-        else console.log(`⏹️ 已停止分组 "${options.group}" 下全部 ${stopped} 个运行中的环境`);
+        const ok = errors.length === 0;
+        if (isJson) console.log(JSON.stringify({ code: ok ? 0 : 1, success: ok, message: `已停止分组 "${options.group}" 下 ${stopped} 个环境`, count: stopped, errors }));
+        else console.log(`⏹️ 已停止分组 "${options.group}" 下 ${stopped} 个运行中的环境${errors.length ? ` (失败 ${errors.length} 个)` : ''}`);
+        if (!ok) process.exit(1);
         return;
       }
 
@@ -603,25 +692,38 @@ async function main() {
         process.exit(1);
       }
       if (options.port) {
-        console.log(info.port);
+        if (isJson) console.log(JSON.stringify({ code: 0, success: true, data: { port: info.port } }, null, 2));
+        else console.log(info.port);
         return;
       }
       if (options.http) {
-        console.log(`http://127.0.0.1:${info.port}`);
+        const httpUrl = `http://127.0.0.1:${info.port}`;
+        if (isJson) console.log(JSON.stringify({ code: 0, success: true, data: { http: httpUrl } }, null, 2));
+        else console.log(httpUrl);
         return;
       }
       try {
-        const res = await fetch(`http://127.0.0.1:${info.port}/json/version`);
+        const res = await fetch(`http://127.0.0.1:${info.port}/json/version`, { signal: AbortSignal.timeout(3000) });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const ver = await res.json();
         const wsUrl = ver.webSocketDebuggerUrl;
+        if (options.ws && !wsUrl) {
+          throw new Error('未获取到 WebSocket 调试地址');
+        }
         if (isJson) {
-          console.log(JSON.stringify({ code: 0, success: true, data: { port: info.port, http: `http://127.0.0.1:${info.port}`, ws: wsUrl } }, null, 2));
+          console.log(JSON.stringify({ code: 0, success: true, data: { port: info.port, http: `http://127.0.0.1:${info.port}`, ws: wsUrl || null } }, null, 2));
         } else {
           console.log(wsUrl || `http://127.0.0.1:${info.port}`);
         }
-      } catch (_) {
+      } catch (err) {
+        if (options.ws) {
+          const msg = `获取 WebSocket 调试地址失败: ${err.message}`;
+          if (isJson) console.log(JSON.stringify({ code: 1, success: false, message: msg }));
+          else console.error(`❌ ${msg}`);
+          process.exit(1);
+        }
         if (isJson) {
-          console.log(JSON.stringify({ code: 0, success: true, data: { port: info.port, http: `http://127.0.0.1:${info.port}` } }, null, 2));
+          console.log(JSON.stringify({ code: 0, success: true, data: { port: info.port, http: `http://127.0.0.1:${info.port}`, ws: null } }, null, 2));
         } else {
           console.log(`http://127.0.0.1:${info.port}`);
         }
@@ -642,7 +744,7 @@ async function main() {
       try {
         const env = store.getEnvironment(nameOrId);
         if (!env) throw new Error(`未找到环境: ${nameOrId}`);
-        const { env: updated, hotReloaded, restarted } = await processManager.randomizeEnvironment(env.id, options.timezone);
+        const { env: updated, core: runtimeCore, hotReloaded, restarted } = await processManager.randomizeEnvironment(env.id, options.timezone);
 
         if (isJson) {
           console.log(JSON.stringify({
@@ -652,6 +754,7 @@ async function main() {
               id: updated.id,
               name: updated.name,
               seed: updated.fp.seed,
+              ...(runtimeCore === 'chromium' ? { chromiumSeed: chromiumSeed(updated.fp) } : {}),
               hotReloaded,
               restarted,
               fp: updated.fp
@@ -659,10 +762,17 @@ async function main() {
           }, null, 2));
         } else {
           console.log(`🎲 已成功为 "${updated.name}" 随机重置指纹！`);
-          console.log(`   新 Seed: ${updated.fp.seed}`);
-          console.log(`   CPU核心: ${updated.fp.navigator.hardwareConcurrency} | 内存: ${updated.fp.navigator.deviceMemory}G`);
-          console.log(`   显卡: ${updated.fp.webgl.renderer}`);
-          console.log(`   分辨率: ${updated.fp.screen.width}x${updated.fp.screen.height}`);
+          if (runtimeCore === 'chromium') {
+            console.log(`   Chromium Seed: ${chromiumSeed(updated.fp)}`);
+            console.log(`   UA: ${effectiveUserAgent(updated, installedChromiumVersion())}`);
+            console.log(`   CPU核心: ${updated.fp.navigator?.hardwareConcurrency > 0 ? updated.fp.navigator.hardwareConcurrency + '核（已应用）' : '使用内核默认值'}`);
+            console.log('   内存/显卡/屏幕: 由 Chromium 内核决定');
+          } else {
+            console.log(`   新 Seed: ${updated.fp.seed}`);
+            console.log(`   CPU核心: ${updated.fp.navigator.hardwareConcurrency} | 内存: ${updated.fp.navigator.deviceMemory}G`);
+            console.log(`   显卡: ${updated.fp.webgl.renderer}`);
+            console.log(`   分辨率: ${updated.fp.screen.width}x${updated.fp.screen.height}`);
+          }
           if (hotReloaded) {
             console.log('⚡ 该窗口当前处于运行中，新指纹将在 1 秒内自动热生效并刷新页面！');
           }
@@ -698,15 +808,22 @@ async function main() {
         targetEnvs = allEnvs.filter(e => targetList.includes(e.id) || targetList.includes(e.name));
       }
       let count = 0;
+      const errors = [];
       for (const e of targetEnvs) {
-        await processManager.randomizeEnvironment(e.id);
-        count++;
+        try {
+          await processManager.randomizeEnvironment(e.id);
+          count++;
+        } catch (err) {
+          errors.push({ id: e.id, name: e.name, error: err.message });
+        }
       }
+      const ok = errors.length === 0;
       if (isJson) {
-        console.log(JSON.stringify({ code: 0, success: true, message: `已为 ${count} 个环境重新生成随机硬件指纹`, count }));
+        console.log(JSON.stringify({ code: ok ? 0 : 1, success: ok, message: `已为 ${count} 个环境重新生成随机硬件指纹`, count, errors }));
       } else {
-        console.log(`🎲 批量重置指纹完成：已为 ${count} 个环境成功生成全新随机硬件指纹！`);
+        console.log(`🎲 批量重置指纹完成：已为 ${count} 个环境成功生成全新随机硬件指纹${errors.length ? ` (失败 ${errors.length} 个)` : ''}！`);
       }
+      if (!ok) process.exit(1);
       break;
     }
 
@@ -1257,13 +1374,20 @@ async function main() {
       if (options.all) {
         const allEnvs = store.loadAll();
         let cleaned = 0;
+        let skipped = 0;
+        const errors = [];
         for (const e of allEnvs) {
-          if (await processManager.clearCache(e.id)) {
-            cleaned++;
+          try {
+            if (await processManager.clearCache(e.id)) cleaned++;
+            else skipped++;
+          } catch (err) {
+            errors.push({ id: e.id, name: e.name, error: err.message });
           }
         }
-        if (isJson) console.log(JSON.stringify({ code: 0, success: true, message: `已清理 ${cleaned} 个离线环境的缓存数据`, cleanedCount: cleaned }));
-        else console.log(`🧹 已成功清理 ${cleaned} 个离线环境的用户缓存！`);
+        const ok = errors.length === 0;
+        if (isJson) console.log(JSON.stringify({ code: ok ? 0 : 1, success: ok, message: `已清理 ${cleaned} 个离线环境的缓存数据`, cleanedCount: cleaned, skippedCount: skipped, errors }));
+        else console.log(`🧹 已成功清理 ${cleaned} 个离线环境的用户缓存${skipped ? ` (跳过 ${skipped} 个运行中环境)` : ''}${errors.length ? ` (失败 ${errors.length} 个)` : ''}！`);
+        if (!ok) process.exit(1);
         return;
       }
 
@@ -1271,15 +1395,19 @@ async function main() {
         const allEnvs = store.loadAll().filter(e => (e.group || '默认分组') === options.group);
         let cleaned = 0;
         let skipped = 0;
+        const errors = [];
         for (const e of allEnvs) {
-          if (await processManager.clearCache(e.id)) {
-            cleaned++;
-          } else {
-            skipped++;
+          try {
+            if (await processManager.clearCache(e.id)) cleaned++;
+            else skipped++;
+          } catch (err) {
+            errors.push({ id: e.id, name: e.name, error: err.message });
           }
         }
-        if (isJson) console.log(JSON.stringify({ code: 0, success: true, message: `已清理分组 "${options.group}" 下 ${cleaned} 个离线环境的缓存数据`, cleanedCount: cleaned, skippedCount: skipped }));
-        else console.log(`🧹 已成功清理分组 "${options.group}" 下 ${cleaned} 个环境缓存${skipped ? ` (跳过 ${skipped} 个运行中环境)` : ''}！`);
+        const ok = errors.length === 0;
+        if (isJson) console.log(JSON.stringify({ code: ok ? 0 : 1, success: ok, message: `已清理分组 "${options.group}" 下 ${cleaned} 个离线环境的缓存数据`, cleanedCount: cleaned, skippedCount: skipped, errors }));
+        else console.log(`🧹 已成功清理分组 "${options.group}" 下 ${cleaned} 个环境缓存${skipped ? ` (跳过 ${skipped} 个运行中环境)` : ''}${errors.length ? ` (失败 ${errors.length} 个)` : ''}！`);
+        if (!ok) process.exit(1);
         return;
       }
 
@@ -1289,15 +1417,19 @@ async function main() {
         const allEnvs = store.loadAll().filter(e => list.includes(e.id) || list.includes(e.name));
         let cleaned = 0;
         let skipped = 0;
+        const errors = [];
         for (const e of allEnvs) {
-          if (await processManager.clearCache(e.id)) {
-            cleaned++;
-          } else {
-            skipped++;
+          try {
+            if (await processManager.clearCache(e.id)) cleaned++;
+            else skipped++;
+          } catch (err) {
+            errors.push({ id: e.id, name: e.name, error: err.message });
           }
         }
-        if (isJson) console.log(JSON.stringify({ code: 0, success: true, message: `已清理 ${cleaned} 个环境缓存`, cleanedCount: cleaned, skippedCount: skipped }));
-        else console.log(`🧹 批量清理完成：已清理 ${cleaned} 个环境缓存${skipped ? ` (跳过 ${skipped} 个运行中环境)` : ''}！`);
+        const ok = errors.length === 0;
+        if (isJson) console.log(JSON.stringify({ code: ok ? 0 : 1, success: ok, message: `已清理 ${cleaned} 个环境缓存`, cleanedCount: cleaned, skippedCount: skipped, errors }));
+        else console.log(`🧹 批量清理完成：已清理 ${cleaned} 个环境缓存${skipped ? ` (跳过 ${skipped} 个运行中环境)` : ''}${errors.length ? ` (失败 ${errors.length} 个)` : ''}！`);
+        if (!ok) process.exit(1);
         return;
       }
 
@@ -1541,7 +1673,7 @@ async function main() {
           else console.error(`【错误】${msg}`);
           process.exit(1);
         }
-        if (!/^(https?|about|chrome-extension):\/\//i.test(url)) {
+        if (!/^(https?|file|dt|chrome-extension):\/\//i.test(url) && !/^about:/i.test(url)) {
           url = 'https://' + url;
         }
         const newBm = {
@@ -1698,21 +1830,26 @@ async function main() {
       }
 
       if (subAction === 'set') {
-        const targetTheme = options.browser || options.name || options.key || positional[1];
-        if (!targetTheme) {
-          const msg = '请提供 --browser 或 --name 参数指定皮肤代号 (如 dark, light, blue, purple-dark)';
+        const targetBrowser = options.browser || options.name || options.key || positional[1];
+        const targetManager = options.manager;
+        if (!targetBrowser && !targetManager) {
+          const msg = '请提供 --browser 或 --manager 参数指定皮肤代号 (如 dark, light, blue, purple-dark)';
           if (isJson) console.log(JSON.stringify({ code: 1, success: false, message: msg }));
           else console.error(`【错误】${msg}`);
           process.exit(1);
         }
         const updates = {};
-        if (targetTheme) updates.browserTheme = targetTheme;
-        if (options.manager) updates.managerTheme = options.manager;
+        if (targetBrowser) updates.browserTheme = targetBrowser;
+        if (targetManager) updates.managerTheme = targetManager;
         await store.withStoreWrite(() => store.updateSettings(updates));
         if (isJson) {
           console.log(JSON.stringify({ code: 0, success: true, message: `成功更新外观主题`, data: updates }, null, 2));
         } else {
-          console.log(`🎨 成功设置默认主题外观: ${targetTheme}！`);
+          const desc = [
+            targetBrowser ? `浏览器=${targetBrowser}` : null,
+            targetManager ? `管理器=${targetManager}` : null
+          ].filter(Boolean).join('，');
+          console.log(`🎨 成功设置默认主题外观: ${desc}！`);
         }
         break;
       }
@@ -1751,7 +1888,7 @@ async function main() {
         console.log(`\n==== DT - 系统全局配置 ====`);
         console.log(`  浏览器皮肤: ${curSettings.browserTheme || 'dark'}`);
         console.log(`  管理器皮肤: ${curSettings.managerTheme || 'dark'}`);
-        console.log(`  界面字体: ${curSettings.font || 'system-default'}`);
+        console.log(`  界面字体: ${curSettings.fontFamily || curSettings.font || 'system-default'}`);
         console.log(`  默认新建网址: ${curSettings.defaultUrl || 'https://www.browserscan.net/'}\n`);
       }
       break;

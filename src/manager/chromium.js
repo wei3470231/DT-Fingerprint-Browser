@@ -1,9 +1,9 @@
 'use strict';
 
 const { createHash } = require('node:crypto');
+const net = require('node:net');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { effectiveUserAgent } = require('../shared/user-agent');
 const { chromiumSeed } = require('../shared/chromium-seed');
 const { FINGERPRINT_PAGE_FOLDER, usesCanvasCompatibility } = require('./chromium-canvas');
 const { DEFAULT_PROXY_BYPASS, proxyHostRules, buildRoutingPac, pacDataUrl } = require('../browser/proxy-rules');
@@ -16,21 +16,34 @@ function chromiumProfile(dataDir, id) {
 function prepareProxy(proxy = {}, rotating = {}) {
   if (rotating.enabled) throw new Error('此环境启用了轮换代理，请使用 Electron 内核启动。');
   if (!proxy.enabled) return { flags: () => ['--no-proxy-server'] };
-  if (!proxy.host || !proxy.port) throw new Error('Chromium 代理地址或端口无效。');
-  const protocol = proxy.type === 'socks5' ? 'socks5' : 'http';
-  const host = proxy.host.includes(':') && !proxy.host.startsWith('[') ? '[' + proxy.host + ']' : proxy.host;
-  if (!/^(?:[\w.-]+|\[[0-9a-f:]+\])$/i.test(host) || !Number.isInteger(Number(proxy.port)) || proxy.port < 1 || proxy.port > 65535) {
+  const rawHost = String(proxy.host || '').trim();
+  const rawPort = String(proxy.port ?? '').trim();
+  const portNum = Number(rawPort);
+  if (!rawHost || !/^\d{1,5}$/.test(rawPort) || !Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
     throw new Error('Chromium 代理地址或端口无效。');
   }
+  const bareHost = rawHost.replace(/^\[|\]$/g, '');
+  const isIpv6 = net.isIP(bareHost) === 6;
+  const isValidHost = isIpv6 || net.isIP(bareHost) === 4 || /^[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?)*$/.test(bareHost);
+  if (!isValidHost) {
+    throw new Error('Chromium 代理地址或端口无效。');
+  }
+  const protocol = proxy.type === 'socks5' ? 'socks5' : 'http';
+  const host = isIpv6 ? '[' + bareHost + ']' : bareHost;
   const username = String(proxy.username || '');
   const password = String(proxy.password || '');
   let socksAuth;
+  let httpAuth;
   if (username || password) {
-    if (protocol !== 'socks5') throw new Error('此环境使用了 HTTP 认证代理，请使用 Electron 内核启动。');
-    if (!username || !password || Buffer.byteLength(username) > 255 || Buffer.byteLength(password) > 255) {
-      throw new Error('SOCKS5 认证需要填写账号和密码，两项均不得超过 255 字节。');
+    if (protocol === 'socks5') {
+      if (!username || !password || Buffer.byteLength(username) > 255 || Buffer.byteLength(password) > 255) {
+        throw new Error('SOCKS5 认证需要填写账号和密码，两项均不得超过 255 字节。');
+      }
+      socksAuth = { host: bareHost, port: portNum, username, password };
+    } else {
+      if (!username) throw new Error('HTTP 代理认证需要填写账号。');
+      httpAuth = { host: bareHost, port: portNum, username, password };
     }
-    socksAuth = { host: host.replace(/^\[|\]$/g, ''), port: Number(proxy.port), username, password };
   }
   const bypass = proxy.bypass ?? DEFAULT_PROXY_BYPASS;
   if (proxy.scope === 'rules' && !proxyHostRules(proxy.rules).length) {
@@ -38,16 +51,40 @@ function prepareProxy(proxy = {}, rotating = {}) {
   }
   return {
     socksAuth,
+    httpAuth,
     flags(localPort) {
-      if (socksAuth && !localPort) throw new Error('SOCKS5 认证桥未启动。');
-      const address = socksAuth ? '127.0.0.1:' + localPort : host + ':' + proxy.port;
+      const requiresBridge = Boolean(socksAuth || httpAuth);
+      if (requiresBridge && !localPort) throw new Error('Chromium 代理认证桥未启动。');
+      const address = requiresBridge ? '127.0.0.1:' + localPort : host + ':' + portNum;
       if (proxy.scope === 'rules') {
         const endpoint = (protocol === 'socks5' ? 'SOCKS5 ' : 'PROXY ') + address;
         return ['--proxy-pac-url=' + pacDataUrl(buildRoutingPac({ rules: proxy.rules, bypass, targets: [endpoint] }))];
       }
-      return ['--proxy-server=' + protocol + '://' + address, '--proxy-bypass-list=' + bypass];
+      const bypassList = proxyHostRules(bypass).join(';');
+      const flags = ['--proxy-server=' + protocol + '://' + address];
+      if (bypassList) flags.push('--proxy-bypass-list=' + bypassList);
+      return flags;
     },
   };
+}
+
+function chromiumDeviceMemory(fp, seed) {
+  // Real Chrome caps navigator.deviceMemory at 8 GB per W3C Device Memory spec (valid set: 0.25, 0.5, 1, 2, 4, 8).
+  const configured = Number(fp?.navigator?.deviceMemory);
+  if (configured === 4 || configured === 8) return configured;
+  if (configured > 8) return 8;
+  return (seed & 1) === 0 ? 8 : 4;
+}
+
+function normalizeChromiumLaunchUrl(rawUrl) {
+  const s = String(rawUrl || '').trim();
+  if (!s) return s;
+  if (/^(https?|file|about|chrome|chrome-extension|data|blob):/i.test(s)) return s;
+  if (/^(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?([/?#].*)?$/i.test(s)) return 'http://' + s;
+  if (/^\[[0-9a-f:]+\](:\d+)?([/?#].*)?$/i.test(s)) return 'http://' + s;
+  if (/^(\d{1,3}\.){3}\d{1,3}(:\d+)?([/?#].*)?$/.test(s)) return 'http://' + s;
+  if (/^([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}(:\d+)?([/?#].*)?$/i.test(s)) return 'https://' + s;
+  return s;
 }
 
 function prepareChromiumLaunch(env, options, root, dataDir) {
@@ -59,7 +96,10 @@ function prepareChromiumLaunch(env, options, root, dataDir) {
   const canvasAssets = path.join(profile, 'dt-canvas');
   const seed = chromiumSeed(fp);
   const language = env.language || fp.navigator?.languages?.[0] || 'en-US';
-  const languages = fp.navigator?.languages?.join(',') || language;
+  const storedLanguages = Array.isArray(fp.navigator?.languages) ? fp.navigator.languages : [];
+  const languages = (storedLanguages[0] === language
+    ? storedLanguages
+    : [...new Set([language, language.split('-')[0]])]).join(',') || language;
   const proxy = prepareProxy(env.proxy, {
     enabled: Boolean(env.rotatingProxy?.enabled || options.rotatingFile || options.rotatingRules),
   });
@@ -74,16 +114,22 @@ function prepareChromiumLaunch(env, options, root, dataDir) {
     '--no-default-browser-check',
     '--disable-background-mode',
     '--disable-non-proxied-udp',
+    '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
     '--fingerprint=' + seed,
     '--fingerprint-platform=windows',
     '--fingerprint-brand=Chrome',
+    '--fingerprint-memory=' + chromiumDeviceMemory(fp, seed),
     '--lang=' + language,
     '--accept-lang=' + languages,
     '--timezone=' + (env.timezone || fp.timezone || 'America/New_York'),
   ];
   if (fp.navigator?.hardwareConcurrency > 0) args.push('--fingerprint-hardware-concurrency=' + fp.navigator.hardwareConcurrency);
-  const ua = effectiveUserAgent(env);
-  if (ua) args.push('--user-agent=' + ua);
+  // 仅当用户显式配置自定义 UA 时才传入 --user-agent；默认场景交由 Chromium 内核原生生成
+  // 简化 UA 与匹配的 Sec-CH-UA / Full-Version-List / Bitness("64")，避免 --user-agent 清空 bitness 或造成版本错配。
+  const customUa = typeof env.customUa === 'string' ? env.customUa.trim() : '';
+  if (customUa) {
+    args.push('--user-agent=' + customUa);
+  }
   args.push('--disable-spoofing=' + [...disable].join(','));
   if (env.remotePortEnabled && env.remotePort) {
     args.push('--remote-debugging-port=' + env.remotePort, '--remote-debugging-address=127.0.0.1');
@@ -97,8 +143,10 @@ function prepareChromiumLaunch(env, options, root, dataDir) {
 
   const custom = [env.customArgs, options.args].filter(Boolean).join(' ').match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) || [];
   for (const part of custom) {
-    const arg = part.replace(/["']/g, '');
-    if (!arg.startsWith('--') || /^--(?:user-data-dir|user-agent|proxy-[\w-]+|no-proxy-server|remote-debugging-[\w-]+|fingerprint[\w-]*|disable-spoofing|load-extension|disable-extensions[\w-]*|lang|accept-lang|timezone)(?:=|$)/.test(arg)) {
+    const arg = part
+      .replace(/^(['"])(.*)\1$/, '$2')
+      .replace(/^(--[\w-]+=)(['"])(.*)\2$/, '$1$3');
+    if (!arg.startsWith('--') || /^--(?:user-data-dir|user-agent|proxy-[\w-]+|no-proxy-server|remote-debugging-[\w-]+|fingerprint[\w-]*|disable-spoofing|load-extension|disable-extensions[\w-]*|lang|accept-lang|timezone)(?:=|$)/i.test(arg)) {
       throw new Error('Chromium 自定义参数与环境设置冲突：' + arg.split('=')[0]);
     }
     args.push(arg);
@@ -111,10 +159,10 @@ function prepareChromiumLaunch(env, options, root, dataDir) {
     if (url === 'dt://fingerprint-test' || !url) {
       args.push(pathToFileURL(path.join(canvasAssets, FINGERPRINT_PAGE_FOLDER, 'index.html')).href);
     } else {
-      args.push('--', url);
+      args.push('--', normalizeChromiumLaunchUrl(url));
     }
   }
-  return { socksAuth: proxy.socksAuth, args: port => [...proxy.flags(port), ...args] };
+  return { socksAuth: proxy.socksAuth, httpAuth: proxy.httpAuth, args: port => [...proxy.flags(port), ...args] };
 }
 
 module.exports = { chromiumProfile, prepareChromiumLaunch };

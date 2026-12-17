@@ -9,7 +9,7 @@ export interface FingerprintConfig {
   noise: {canvas:boolean; audio:boolean; rects:boolean}; disable:string[];
 }
 export interface Profile { id:string; name?:string; fp:FingerprintConfig; proxy?:string; proxyAuth?:{username:string;password:string} }
-export function generateFingerprint(hint?:{language?:string;timezone?:string;randomizeUa?:boolean;previousUa?:string}): FingerprintConfig;
+export function generateFingerprint(hint?:{language?:string;timezone?:string;chromeVersion?:string;randomizeUa?:boolean;previousUa?:string}): FingerprintConfig;
 export function buildWindowsChromeUa(version:string, reduced?:boolean): string;
 export function createFingerprintView(options:{profile:Profile;partitionPrefix?:string;configureSession?:(session:Session)=>void|Promise<void>}):Promise<WebContentsView>;
 export interface Script { id:string;name:string;code:string;trigger:'manual'|'page-loaded';enabled:boolean;profileIds:string[];matches:string[];updatedAt:string }

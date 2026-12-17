@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const { setTimeout: delay } = require('node:timers/promises');
 
 async function withProcessLock(directory, key, operation) {
+  fs.mkdirSync(directory, { recursive: true });
   const root = fs.realpathSync.native(directory).toLowerCase();
   const hash = createHash('sha256').update(root + '\0' + key).digest('hex');
   const address = '\\\\.\\pipe\\dt-fingerprint-lock-' + hash;

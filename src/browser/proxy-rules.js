@@ -11,7 +11,7 @@ function canonicalIp(address) {
 
 function proxyHostRules(input = '') {
   const hosts = new Set();
-  for (const part of String(input).split(/[;,\n]/)) {
+  for (const part of String(input ?? '').split(/[;,\n]/)) {
     const rule = part.trim().toLowerCase();
     if (rule === '<local>') {
       hosts.add(rule);

@@ -101,6 +101,8 @@
       status.dataset.tone = 'error';
     } finally {
       measureButton.disabled = false;
+      copyButton.disabled = !latest;
+      downloadButton.disabled = !latest;
     }
   }
   measureButton.addEventListener('click', measure);

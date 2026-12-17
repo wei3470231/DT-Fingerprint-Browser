@@ -347,6 +347,29 @@ async function main() {
   const missingRevision = '0'.repeat(32);
   assert.equal((await fetch(admin(first.key) + '/' + missingRevision)).status, 404);
   console.log('PASS per-key web listings and attachment downloads preserve both archive formats');
+
+  // Verify duplicate-name batch upload guard
+  const dupA = store.createRecord({ name: '重名校验环境', group: 'DupGroup', remotePortEnabled: false });
+  const dupB = store.createRecord({ name: '重名校验环境', group: 'DupGroup', remotePortEnabled: false });
+  await store.withStoreWrite(() => store.saveAll([...store.loadAll(), dupA, dupB]));
+  await assert.rejects(cloud.uploadSelection(first, { ids: [dupA.id, dupB.id] }), /重复名称/);
+  await store.withStoreWrite(() => store.saveAll(store.loadAll().filter(e => e.id !== dupA.id && e.id !== dupB.id)));
+
+  // Verify restoreFileAll restores all environments in one batch
+  const beforeRestoreAll = store.loadAll();
+  await store.withStoreWrite(() => store.saveAll([]));
+  const batchFileResult = await cloud.restoreFileAll(exported, async () => true);
+  assert.equal(batchFileResult.addedCount, 3);
+  assert.equal(store.loadAll().length, 3);
+  await store.withStoreWrite(() => store.saveAll(beforeRestoreAll));
+
+  // Verify cloud snapshot DELETE API (scoped by owner key)
+  await assert.rejects(cloud.deleteSnapshot(second, latest.revision), /未找到此快照/);
+  const deleted = await cloud.deleteSnapshot(first, latest.revision);
+  assert.equal(deleted.deleted, latest.revision);
+  const afterDelete = (await cloud.listEnvironments(first)).environments;
+  assert.ok(!afterDelete.some(env => env.snapshot.revision === latest.revision));
+  console.log('PASS duplicate-name upload guard, local batch restoreFileAll, and owner-scoped cloud snapshot delete');
 }
 
 async function waitForTabs(connection, urls) {

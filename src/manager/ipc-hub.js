@@ -11,7 +11,7 @@ function getPipePath(dataDir) {
   let canonicalDir = path.resolve(dataDir);
   try {
     canonicalDir = fs.realpathSync.native(canonicalDir);
-  } catch (_) {}
+  } catch (_) { }
   if (process.platform === 'win32') canonicalDir = canonicalDir.toLowerCase();
 
   const namespace = createHash('sha256').update(canonicalDir).digest('hex').slice(0, 24);
@@ -40,11 +40,12 @@ class IpcHub extends EventEmitter {
 
     this.server = net.createServer((socket) => {
       this.connections.add(socket);
+      socket.setEncoding('utf8');
       let buffer = '';
       let registeredEnvId = null;
 
       socket.on('data', (chunk) => {
-        buffer += chunk.toString('utf8');
+        buffer += chunk;
         const lines = buffer.split('\n');
         buffer = lines.pop(); // 保留未完整的片段
 
@@ -64,13 +65,28 @@ class IpcHub extends EventEmitter {
 
       socket.on('close', () => {
         this.connections.delete(socket);
+        // 清理该连接上所有挂起的请求回调，避免等待至超时
+        for (const [msgId, cb] of this.pendingCallbacks.entries()) {
+          if (cb.socket === socket) {
+            this.pendingCallbacks.delete(msgId);
+            clearTimeout(cb.timer);
+            cb.reject(new Error('环境连接已断开'));
+          }
+        }
         if (this.clients.get(registeredEnvId) !== socket) return;
 
         this.clients.delete(registeredEnvId);
         this.emit('client-disconnected', registeredEnvId);
-        // 若断开的是主控窗口，自动暂停同步
+        // 若断开的是主控窗口，自动暂停同步；若断开的是从属窗口，从列表移除，全部从属断开时自动停止同步
         if (this.syncConfig.masterEnvId === registeredEnvId) {
-          this.setSyncConfig({ enabled: false, slaveEnvIds: this.syncConfig.slaveEnvIds });
+          this.setSyncConfig({ enabled: false, slaveEnvIds: [] });
+        } else if (this.syncConfig.enabled && this.syncConfig.slaveEnvIds.includes(registeredEnvId)) {
+          const remaining = this.syncConfig.slaveEnvIds.filter(id => id !== registeredEnvId);
+          if (remaining.length === 0) {
+            this.setSyncConfig({ enabled: false, masterId: this.syncConfig.masterEnvId, slaveIds: [] });
+          } else {
+            this.setSyncConfig({ enabled: true, masterId: this.syncConfig.masterEnvId, slaveIds: remaining });
+          }
         }
       });
 
@@ -79,6 +95,9 @@ class IpcHub extends EventEmitter {
 
     this.server.on('error', (err) => {
       console.warn('[IPC Hub] Server error:', err.message);
+      if (this.server && !this.server.listening) {
+        this.server = null;
+      }
     });
 
     try {
@@ -86,6 +105,7 @@ class IpcHub extends EventEmitter {
         console.log(`[IPC Hub] 内部控制通道已启动: ${PIPE_PATH}`);
       });
     } catch (e) {
+      this.server = null;
       console.warn('[IPC Hub] 监听管道失败:', e.message);
     }
   }
@@ -95,6 +115,10 @@ class IpcHub extends EventEmitter {
 
     if (action === 'register') {
       if (envId) {
+        const previous = this.clients.get(envId);
+        if (previous && previous !== socket && !previous.destroyed) {
+          try { previous.destroy(); } catch (_) {}
+        }
         this.clients.set(envId, socket);
         setEnvIdCallback(envId);
         this.emit('client-connected', envId);
@@ -143,7 +167,7 @@ class IpcHub extends EventEmitter {
     if (socket && !socket.destroyed) {
       try {
         socket.write(JSON.stringify(obj) + '\n');
-      } catch (_) {}
+      } catch (_) { }
     }
   }
 
@@ -199,16 +223,20 @@ class IpcHub extends EventEmitter {
     if (this.server) {
       try {
         this.server.close();
-      } catch (_) {}
+      } catch (_) { }
       this.server = null;
     }
     for (const socket of this.connections) {
       try {
         socket.destroy();
-      } catch (_) {}
+      } catch (_) { }
     }
     this.connections.clear();
     this.clients.clear();
+    for (const cb of this.pendingCallbacks.values()) {
+      clearTimeout(cb.timer);
+      cb.reject(new Error('IPC Hub 已关闭'));
+    }
     this.pendingCallbacks.clear();
   }
 

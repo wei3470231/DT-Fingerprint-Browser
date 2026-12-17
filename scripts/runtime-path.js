@@ -1,5 +1,6 @@
 'use strict';
 
+const { createHash } = require('node:crypto');
 const { execFile } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -53,6 +54,45 @@ function executableFor(core, root = getAppRoot()) {
     if (canLaunchRootApp || configured.toLowerCase() !== legacy.toLowerCase()) return configured;
   }
   return fs.existsSync(legacy) && canLaunchRootApp ? legacy : path.join(root, 'runtime', 'cores', 'electron', 'electron.exe');
+}
+
+function chromiumDirectories(root = getAppRoot(), executablePath = null) {
+  const dirs = [];
+  if (executablePath) dirs.push(path.dirname(executablePath));
+  dirs.push(path.dirname(executableFor('chromium', root)));
+  try {
+    const localAppData = process.env.LOCALAPPDATA;
+    const scriptsDir = __dirname.includes('.asar') ? path.join(root, 'scripts') : __dirname;
+    const coresManifest = path.join(scriptsDir, 'cores.json');
+    if (localAppData && fs.existsSync(coresManifest)) {
+      const sha256 = JSON.parse(fs.readFileSync(coresManifest, 'utf8'))?.chromium?.sha256;
+      if (sha256) {
+        const installKey = createHash('sha256').update(path.resolve(root).toUpperCase()).digest('hex').slice(0, 24);
+        dirs.push(path.join(localAppData, 'DT-Fingerprint-Browser', 'runtime-cache', installKey, sha256.slice(0, 24), 'chromium'));
+      }
+    }
+  } catch {}
+  return dirs;
+}
+
+function installedChromiumVersion(root = getAppRoot(), executablePath = null) {
+  for (const directory of chromiumDirectories(root, executablePath)) {
+    try {
+      const versions = fs.readdirSync(directory)
+        .map(name => /^([0-9]+(?:\.[0-9]+){3})\.manifest$/i.exec(name)?.[1])
+        .filter(Boolean)
+        .sort((left, right) => {
+          const a = left.split('.').map(Number);
+          const b = right.split('.').map(Number);
+          for (let index = 0; index < 4; index++) {
+            if (a[index] !== b[index]) return b[index] - a[index];
+          }
+          return 0;
+        });
+      if (versions.length) return versions[0];
+    } catch {}
+  }
+  return undefined;
 }
 
 function electronPath() {
@@ -125,4 +165,4 @@ async function installCore(core, root, executable, notify) {
   }
 }
 
-module.exports = { getAppRoot, electronPath, executableFor, ensureCore, runtimeTools, systemExecutable, windowsPowerShell };
+module.exports = { getAppRoot, electronPath, executableFor, installedChromiumVersion, ensureCore, runtimeTools, systemExecutable, windowsPowerShell };

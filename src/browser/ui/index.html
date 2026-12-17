@@ -728,9 +728,6 @@
       flex-shrink: 0;
     }
 
-    cursor: pointer;
-    }
-
     /* ===================================================================== */
     /* 4. 收藏夹书签栏与星标按钮 */
     /* ===================================================================== */
@@ -1131,6 +1128,7 @@
 
   <script>
     const { ipcRenderer } = require('electron');
+    const { pathToFileURL } = require('node:url');
     const { getIconSvg } = require('../../shared/icon-loader');
 
     function icon(name, opts = {}) {
@@ -1250,6 +1248,8 @@
     // 刷新/停止按钮智能双态
     reloadBtn.addEventListener('click', () => {
       if (isCurrentActiveLoading) {
+        isUserEditingAddress = false;
+        pendingNavUrl = null;
         ipcRenderer.send('action-nav-stop');
       } else {
         isUserEditingAddress = false;
@@ -1305,18 +1305,16 @@
       }
 
       if (e.key === 'Enter') {
-        let url = addressInput.value.trim();
-        if (url) {
-          if (url === 'dt://fingerprint-test' || url === 'dt://test' || url === 'about:fingerprint') {
-            // keep internal dt URL
-          } else if (!/^(https?|about|chrome-extension|file|dt):\/\//i.test(url)) {
-            url = 'https://' + url;
-          }
+        const rawInput = addressInput.value.trim();
+        if (rawInput) {
           isUserEditingAddress = false;
-          pendingNavUrl = url;
-          addressInput.value = url;
+          const displayPending = (rawInput === 'dt://test' || rawInput === 'about:fingerprint')
+            ? 'dt://fingerprint-test'
+            : rawInput;
+          pendingNavUrl = displayPending;
+          addressInput.value = displayPending;
           addressInput.blur();
-          ipcRenderer.send('action-navigate', url);
+          ipcRenderer.send('action-navigate', rawInput);
         }
       }
     });
@@ -1324,8 +1322,8 @@
     function urlsMatch(u1, u2) {
       if (!u1 || !u2) return false;
       if (u1 === u2) return true;
-      if ((u1 === 'dt://fingerprint-test' || u1.includes('testing/index.html')) &&
-        (u2 === 'dt://fingerprint-test' || u2.includes('testing/index.html'))) {
+      const isTestAlias = s => s === 'dt://fingerprint-test' || s === 'dt://test' || s === 'about:fingerprint' || s.includes('testing/index.html');
+      if (isTestAlias(u1) && isTestAlias(u2)) {
         return true;
       }
       const clean = s => s.replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/\/+$/, '').toLowerCase();
@@ -1333,7 +1331,12 @@
     }
 
     // 动态加载并应用与管理器统一的字体 (支持本地 Fonts/ 目录字体)
+    let lastAppliedFontKey = null;
     function applyCustomFont(fontInfo) {
+      const fontKey = fontInfo ? `${fontInfo.id || ''}|${fontInfo.filePath || ''}|${fontInfo.format || ''}` : 'default';
+      if (fontKey === lastAppliedFontKey) return;
+      lastAppliedFontKey = fontKey;
+
       let styleEl = document.getElementById('dt-custom-font-style');
       if (!styleEl) {
         styleEl = document.createElement('style');
@@ -1350,7 +1353,7 @@
         return;
       }
 
-      const safeUrl = 'file:///' + fontInfo.filePath.replace(/\\/g, '/');
+      const safeUrl = fontInfo.fileUrl || pathToFileURL(fontInfo.filePath).href;
       styleEl.textContent = `
         @font-face {
           font-family: 'DT-Custom-Font';
@@ -1370,14 +1373,19 @@
 
     // 接收状态推送
     let lastTabsStateKey = '';
+    let lastBookmarksKey = '';
     ipcRenderer.on('update-state', (event, data) => {
       const { env, tabs, activeId, port, extensions, defaultTheme, fontInfo, bookmarks } = data;
       currentTabs = tabs;
       currentActiveId = activeId;
 
       if (Array.isArray(bookmarks)) {
-        currentBookmarks = bookmarks;
-        renderBookmarks();
+        const bmKey = JSON.stringify(bookmarks);
+        if (bmKey !== lastBookmarksKey) {
+          lastBookmarksKey = bmKey;
+          currentBookmarks = bookmarks;
+          renderBookmarks();
+        }
       }
 
       if (fontInfo) {
@@ -1391,8 +1399,9 @@
         themeSelect.value = norm;
       }
 
-      // 顶部信息
-      envBadge.innerHTML = `${icon('bolt', { size: 12, color: '#38bdf8' })} ${env.name}`;
+      // 顶部信息（使用 textContent 防止环境名称触发 HTML 注入）
+      envBadge.innerHTML = icon('bolt', { size: 12, color: '#38bdf8' });
+      envBadge.appendChild(document.createTextNode(' ' + (env.name || '')));
       portBadge.textContent = port ? `CDP: ${port}` : 'CDP: 关闭';
 
       const extCount = (extensions && extensions.length) || 0;
@@ -1503,8 +1512,8 @@
         } else if (!isUserEditingAddress && !isInputFocused) {
           // 仅在用户未处于输入/编辑地址状态时更新地址栏，防止加载中或突发刷新时覆盖用户输入
           if (pendingNavUrl) {
-            // 如果主进程的有效 URL 或 pendingUrl 已经包含了此导航，或者当前地址已匹配目标，才解除本地 pendingNavUrl
-            if (activeTab.pendingUrl === pendingNavUrl || urlsMatch(activeTab.url, pendingNavUrl)) {
+            // 如果主进程的有效 URL 或 pendingUrl 已经包含了此导航，或者导航已结束/被中止，解除本地 pendingNavUrl
+            if (activeTab.pendingUrl === pendingNavUrl || urlsMatch(activeTab.url, pendingNavUrl) || (!activeTab.isLoading && !activeTab.pendingUrl)) {
               pendingNavUrl = null;
               addressInput.value = activeTab.url === 'about:blank' ? '' : activeTab.url;
             } else {
@@ -1715,7 +1724,7 @@
     editorSaveBtn.addEventListener('click', () => {
       const name = editorNameInput.value.trim() || '未命名书签';
       let url = editorUrlInput.value.trim();
-      if (url && !/^(https?|about|chrome-extension):\/\//i.test(url)) {
+      if (url && !/^(https?|file|dt|chrome-extension):\/\//i.test(url) && !/^about:/i.test(url)) {
         url = 'https://' + url;
       }
       if (!url) return;

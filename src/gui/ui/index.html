@@ -660,6 +660,11 @@
       color: #fff;
     }
     .btn-warning:hover { background: #b45309; }
+    .btn:disabled {
+      opacity: 0.42;
+      cursor: not-allowed;
+      filter: none;
+    }
     .btn-sm {
       height: 28px;
       padding: 0 8px;
@@ -672,6 +677,7 @@
       align-items: center;
       justify-content: center;
       gap: 4px;
+      transition: none;
     }
 
     /* 搜索框与筛选 */
@@ -716,10 +722,12 @@
       flex: 1;
       overflow-x: auto;
       overflow-y: auto;
+      overflow-anchor: none;
     }
     table {
       width: 100%;
-      min-width: 1080px;
+      min-width: 1192px;
+      table-layout: fixed;
       border-collapse: collapse;
       text-align: left;
       font-size: 12px;
@@ -739,7 +747,7 @@
     }
     td {
       padding: 6px 12px;
-      height: 48px;
+      height: 56px;
       border-bottom: 1px solid var(--border);
       color: var(--text-main);
       white-space: nowrap;
@@ -748,11 +756,16 @@
     }
     tbody tr:hover { background: var(--bg-hover); }
 
+    .env-name-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
     .environment-meta {
       display: flex;
       align-items: center;
       gap: 5px;
-      max-width: 180px;
+      max-width: 100%;
       margin-top: 2px;
       color: var(--text-muted);
       font-size: 11px;
@@ -820,12 +833,15 @@
       align-items: center;
       flex-shrink: 0;
     }
-      color: var(--text-muted);
-      border: 1px solid var(--border-sub);
-    }
     .tag.proxy { color: #f59e0b; border-color: rgba(245, 158, 11, 0.3); }
     .tag.direct { color: #3b82f6; border-color: rgba(59, 130, 246, 0.3); }
     .tag.port { color: #a855f7; border-color: rgba(168, 85, 247, 0.3); font-weight: 600; }
+    .row-toggle-label { display: inline-flex; align-items: center; gap: 4px; }
+    .status-badge .pulse-dot[hidden],
+    .row-toggle-label[hidden],
+    .proxy-wrap[hidden],
+    .tag.direct[hidden],
+    .environment-note[hidden] { display: none; }
 
     /* 底部状态栏 Footer */
     .app-footer {
@@ -945,7 +961,7 @@
       border: 1px solid var(--border-sub);
       border-radius: 8px;
       box-shadow: 0 10px 25px rgba(0, 0, 0, 0.4);
-      z-index: 1000;
+      z-index: 80;
       padding: 5px 0;
     }
     .embedded-icon { display: inline-flex; flex: none; vertical-align: middle; }
@@ -1140,6 +1156,69 @@
     .fp-meta-item span { color: var(--text-dim); display: block; margin-bottom: 2px; }
     .fp-meta-item b { color: var(--accent); font-size: 12px; }
 
+    .core-only-badge {
+      font-size: 10px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: rgba(139, 92, 246, 0.14);
+      color: var(--accent);
+      border: 1px solid rgba(139, 92, 246, 0.35);
+    }
+    .section-disabled-hint {
+      opacity: 0.65;
+    }
+    .inline-warn-banner {
+      margin-top: 8px;
+      padding: 7px 10px;
+      border-radius: 6px;
+      font-size: 11px;
+      line-height: 1.5;
+      background: rgba(245, 158, 11, 0.12);
+      border: 1px solid rgba(245, 158, 11, 0.38);
+      color: var(--text-main);
+    }
+    .inline-warn-banner[hidden] { display: none; }
+    .cloud-section-card {
+      border-radius: 8px;
+      padding: 12px;
+      display: grid;
+      gap: 8px;
+      border: 1px solid var(--border-sub);
+      background: var(--bg-card);
+    }
+    .cloud-section-card.upload {
+      border-color: rgba(59, 130, 246, 0.5);
+      background: rgba(59, 130, 246, 0.06);
+    }
+    .cloud-section-card.download {
+      border-color: rgba(16, 185, 129, 0.5);
+      background: rgba(16, 185, 129, 0.06);
+    }
+    .cloud-section-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-main);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .cloud-section-card.upload .cloud-section-title { color: var(--accent); }
+    .cloud-section-card.download .cloud-section-title { color: #059669; }
+    html[data-theme="dark"] .cloud-section-card.download .cloud-section-title,
+    html[data-theme="midnight"] .cloud-section-card.download .cloud-section-title,
+    html[data-theme$="-dark"] .cloud-section-card.download .cloud-section-title,
+    html[data-theme="slate"] .cloud-section-card.download .cloud-section-title { color: #34d399; }
+    .empty-table-row td {
+      height: 180px;
+      text-align: center;
+      color: var(--text-muted);
+      border-bottom: none;
+      white-space: normal;
+    }
+    .empty-table-row:hover { background: transparent !important; }
+
     /* 消息提示 Toast */
     .toast {
       position: fixed;
@@ -1205,6 +1284,7 @@
           </optgroup>
         </select>
         <button class="btn btn-secondary" id="btnThemeSettings" style="height: 32px; padding: 0 10px; font-size: 12px; gap: 4px;" title="设置开机自启、系统环境变量及默认配色方案"></button>
+        <button class="btn btn-secondary" id="btnBackupRestore" style="height: 32px; padding: 0 10px; font-size: 12px; gap: 4px;" title="打开备份与还原">备份还原</button>
       </div>
 
       <!-- 字体选择列表 (自动扫描本地 Fonts 目录) -->
@@ -1246,7 +1326,7 @@
           <button class="btn btn-secondary btn-sm" type="button" id="btnRetryBrowserCore" hidden>重试下载</button>
         </div>
         <div class="dropdown-container" id="windowLayoutContainer">
-          <button class="btn btn-secondary" id="btnWindowLayout" title="一键批量平铺排列所有运行中的浏览器窗口 (网格/水平/垂直/层叠)">
+          <button class="btn btn-secondary" id="btnWindowLayout" title="一键批量平铺排列运行中的 Electron 浏览器窗口 (网格/水平/垂直/层叠)">
             <span class="embedded-icon" data-icon="window-layout" aria-hidden="true"></span><span>窗口排列</span>
           </button>
           <div class="dropdown-menu" id="windowLayoutMenu">
@@ -1256,7 +1336,7 @@
             <div class="dropdown-item" data-layout="cascade"><span class="embedded-icon" data-icon="layers" aria-hidden="true"></span> 层叠排列</div>
           </div>
         </div>
-        <button class="btn btn-secondary" id="btnSyncCtrl" style="color: #ec4899;" title="多窗口键鼠镜像同步器：将主控窗口的点击、按键、滚动镜像广播至其他窗口">
+        <button class="btn btn-secondary" id="btnSyncCtrl" style="color: #ec4899;" title="多窗口键鼠镜像同步器（适用于 Electron 内核窗口）：将主控窗口的点击、按键、滚动镜像广播至从属窗口">
           <span class="embedded-icon" data-icon="bolt" aria-hidden="true"></span><span>键鼠同步</span>
           <span class="status-dot green" id="syncStatusDot" style="display: none; margin-left: 3px;"></span>
         </button>
@@ -1289,7 +1369,7 @@
           <thead>
             <tr>
               <th style="width: 40px; white-space: nowrap;"><input type="checkbox" id="checkAll"></th>
-              <th style="width: 170px; white-space: nowrap;">环境 / 内核</th>
+              <th style="white-space: nowrap;">环境 / 内核</th>
               <th style="width: 100px; white-space: nowrap;">运行状态</th>
               <th style="width: 110px; white-space: nowrap;">远程端口</th>
               <th style="width: 160px; white-space: nowrap;">代理信息</th>
@@ -1318,7 +1398,7 @@
     </div>
     <div class="footer-right">
       <div id="btnVersionCheck" class="footer-tag" title="点击检查更新或前往 GitHub Releases 页面">
-        <span>当前版本: <b id="currentVersionText" style="color: var(--text-main);">v3.1.1</b></span>
+        <span>当前版本: <b id="currentVersionText" style="color: var(--text-main);">v3.2.0</b></span>
         <span class="footer-version-badge" id="versionBadge">
           <span class="status-dot green" id="versionDot"></span>
           <span id="versionStatusText">检测更新中...</span>
@@ -1357,6 +1437,14 @@
               <span>静默开机自启 (仅最小化常驻至右下角系统任务托盘，不弹出窗口打扰屏幕)</span>
             </label>
           </div>
+        </div>
+
+        <div style="background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px;">
+          <div style="font-size: 13px; font-weight: 700; color: var(--text-main); margin-bottom: 8px;">改指纹操作保护</div>
+          <label style="display:flex; align-items:flex-start; gap:8px; font-size:13px; color:var(--text-main); cursor:pointer;">
+            <input type="checkbox" id="chkConfirmRandomFingerprint" style="width:16px; height:16px; cursor:pointer; margin-top:1px;">
+            <span>点击“改指纹”前弹出确认提示（避免误操作；关闭后将立即修改）</span>
+          </label>
         </div>
 
         <!-- 2. 全局环境变量与 CLI API -->
@@ -1427,58 +1515,14 @@
           </div>
         </div>
 
-        <section aria-labelledby="cloudSyncHeading" style="display:grid; gap:10px; margin: 4px 0 16px;">
-          <h3 id="cloudSyncHeading" style="font-size:14px; margin:0;">云同步</h3>
-          <label for="cloudServerAddress">服务端 IP 或地址</label>
-          <input class="select-box" id="cloudServerAddress" type="text" placeholder="192.168.1.10:55550" autocomplete="off">
-          <label for="cloudSyncKey">同步密钥</label>
-          <input class="select-box" id="cloudSyncKey" type="text" maxlength="64" autocomplete="off" spellcheck="false">
-          <details id="cloudUploadPanel">
-            <summary class="select-box" style="cursor:pointer;">上传备份</summary>
-            <div style="display:grid; gap:8px; padding:8px 0;">
-              <label for="cloudUploadMode">上传范围</label>
-              <select id="cloudUploadMode" class="select-box">
-                <option value="individual">选择环境</option>
-                <option value="group">按分组上传</option>
-              </select>
-              <select id="cloudUploadGroup" class="select-box" aria-label="选择分组" hidden></select>
-              <div id="cloudUploadSelection">
-                <label><input id="cloudSelectAll" type="checkbox"> 全选</label>
-                <div id="cloudLocalEnvironments" style="max-height:150px; overflow:auto;"></div>
-              </div>
-              <button class="btn btn-primary" id="btnCloudUpload" type="button" disabled>上传备份</button>
-            </div>
-          </details>
-          <div style="display:grid; gap:8px;">
-            <div id="cloudSyncEnvironmentLabel">从云端同步</div>
-            <details id="cloudSnapshots" aria-labelledby="cloudSyncEnvironmentLabel">
-              <summary id="cloudSnapshotSelection" class="select-box" style="cursor:pointer; overflow-wrap:anywhere;">选择云端环境</summary>
-              <div id="cloudSnapshotList" style="display:grid; gap:4px; max-height:178px; overflow:auto; padding:4px 0;" aria-live="polite"></div>
-            </details>
-            <div id="cloudSyncPreview" style="font-size:12px; color:var(--text-muted);" aria-live="polite"></div>
-            <button class="btn btn-secondary" id="btnCloudDownload" type="button" disabled>同步所选环境</button>
+        <!-- 5. 云同步与备份入口 -->
+        <div style="background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px;">
+          <div>
+            <div style="font-size: 13px; font-weight: 700; color: var(--text-main);">云同步与本地备份</div>
+            <div style="font-size: 12px; color: var(--text-muted); margin-top: 3px;">管理服务端连接、按环境/分组上传云端快照、整批或单环境恢复以及本地备份导入导出。</div>
           </div>
-          <details>
-            <summary class="select-box" style="cursor:pointer;">本地备份</summary>
-            <div style="display:grid; gap:8px; padding:8px 0;">
-              <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                <button class="btn btn-secondary" id="btnCloudExportFile" type="button">导出本地备份</button>
-                <button class="btn btn-secondary" id="btnCloudOpenFile" type="button">选择备份文件</button>
-              </div>
-              <div id="cloudFileSelection" hidden>
-                <label id="cloudFileLabel" for="cloudFileEnvironments"></label>
-                <select class="select-box" id="cloudFileEnvironments" aria-label="选择文件中的环境"></select>
-                <button class="btn btn-secondary" id="btnCloudRestoreFile" type="button" disabled>恢复所选环境</button>
-              </div>
-              <div id="cloudLegacyBackups" style="flex-wrap:wrap; gap:6px;" hidden>
-                <select class="select-box" id="cloudBackups" aria-label="旧版全量备份"></select>
-                <button class="btn btn-secondary" id="btnCloudRestore" type="button" disabled>恢复旧版全量备份</button>
-                <button class="btn btn-secondary" id="btnCloudOpenBackups" type="button">打开备份目录</button>
-              </div>
-            </div>
-          </details>
-          <div id="cloudSyncStatus" role="status" style="font-size:12px; color:var(--text-muted); overflow-wrap:anywhere;"></div>
-        </section>
+          <button class="btn btn-secondary" id="btnOpenCloudFromSettings" type="button">打开备份还原</button>
+        </div>
 
         <div style="background: var(--bg-sub); border: 1px solid var(--border-sub); border-radius: 6px; padding: 10px 14px; font-size: 12px; color: var(--text-muted); line-height: 1.6;">
           <b>设置生效说明：</b>开机自启将在下次系统启动时生效；环境变量添加后，新打开的终端或自动化程序可直接以 <code>dt-cli</code> 命令操作所有环境；默认配色与字体选择即刻全局保存并跨窗口生效。
@@ -1487,6 +1531,130 @@
       <div class="modal-footer">
         <button class="btn btn-secondary" id="btnThemeModalCancel">取消</button>
         <button class="btn btn-primary" id="btnThemeModalSave">保存并应用设置</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: 云同步与本地备份 (独立弹窗，避免与系统设置/开机自启耦合) -->
+  <div class="modal-overlay" id="cloudSyncModal">
+    <div class="modal-card" style="width: 700px; max-height: 90vh;">
+      <div class="modal-header">
+        <div class="modal-title" id="cloudSyncModalTitle" style="display: flex; align-items: center; gap: 8px;">
+          <span class="embedded-icon" data-icon="save" aria-hidden="true"></span>
+          <span>云同步与本地备份</span>
+        </div>
+        <div class="modal-close" id="cloudSyncModalClose">&times;</div>
+      </div>
+      <div class="modal-body" style="padding: 18px 22px; gap: 14px;">
+        <section id="cloudSyncSection" aria-labelledby="cloudSyncHeading" style="display:grid; gap:12px;">
+          <h3 id="cloudSyncHeading" style="display:none;">云同步</h3>
+          <div style="font-size:12px; color:var(--text-muted); background:var(--bg-sub); border:1px solid var(--border-sub); border-radius:6px; padding:8px 12px; line-height:1.55;">
+            <b>同步范围：</b>环境配置、指纹、UA、分组、Cookie、浏览历史及 Chromium 已保存标签页；网页缓存与 LocalStorage/IndexedDB 保留在本机。上传或覆盖同名环境前需先停止对应浏览器。
+          </div>
+
+          <div class="cloud-section-card">
+            <div class="cloud-section-title">
+              <span>服务端连接配置</span>
+              <span id="cloudConnBadge" style="font-size:11px; font-weight:500; color:var(--text-muted);">未检测</span>
+            </div>
+            <div class="form-row">
+              <div class="form-group" style="flex: 1.4;">
+                <label class="form-label" for="cloudServerAddress">服务端 IP 或地址</label>
+                <input class="form-input" id="cloudServerAddress" type="text" placeholder="例如 192.168.1.10:55550 或 https://sync.example.com" autocomplete="off">
+              </div>
+              <div class="form-group" style="flex: 1;">
+                <label class="form-label" for="cloudSyncKey">同步密钥</label>
+                <input class="form-input" id="cloudSyncKey" type="text" maxlength="64" placeholder="小写字母/数字/-/_" autocomplete="off" spellcheck="false">
+              </div>
+            </div>
+            <div style="display:flex; justify-content:flex-end; gap:8px;">
+              <button class="btn btn-secondary btn-sm" id="btnCloudSaveConn" type="button">仅保存连接</button>
+              <button class="btn btn-primary btn-sm" id="btnCloudTestConn" type="button">测试并保存连接</button>
+            </div>
+          </div>
+
+          <details id="cloudUploadPanel" class="cloud-section-card upload" open>
+            <summary class="select-box" style="cursor:pointer; color:var(--accent); font-weight:700;">上传到云端</summary>
+            <div style="display:grid; gap:8px; padding-top:8px;">
+              <div class="form-row" style="align-items:flex-end;">
+                <div class="form-group" style="max-width: 170px;">
+                  <label class="form-label" for="cloudUploadMode">上传范围</label>
+                  <select id="cloudUploadMode" class="select-box">
+                    <option value="individual">选择环境</option>
+                    <option value="group">按分组上传</option>
+                  </select>
+                </div>
+                <div class="form-group" id="cloudUploadGroupWrap" hidden>
+                  <label class="form-label" for="cloudUploadGroup">目标分组</label>
+                  <select id="cloudUploadGroup" class="select-box" aria-label="选择分组"></select>
+                </div>
+                <div class="form-group" id="cloudLocalSearchWrap">
+                  <label class="form-label" for="cloudLocalSearch">快速筛选环境</label>
+                  <input class="form-input" id="cloudLocalSearch" type="text" placeholder="按名称或分组过滤...">
+                </div>
+              </div>
+              <div id="cloudUploadSelection" style="display:grid; gap:6px;">
+                <div style="display:flex; align-items:center; justify-content:space-between; font-size:12px;">
+                  <label style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;"><input id="cloudSelectAll" type="checkbox"> 全选当前列表</label>
+                  <span id="cloudSelectedBadge" style="color:var(--text-muted);">已选 0 个环境</span>
+                </div>
+                <div id="cloudLocalEnvironments" style="max-height:156px; overflow:auto; border:1px solid var(--border-sub); border-radius:6px; background:var(--bg-input); padding:4px 8px;"></div>
+              </div>
+              <div style="display:flex; justify-content:flex-end;">
+                <button class="btn btn-primary" id="btnCloudUpload" type="button" disabled>上传备份</button>
+              </div>
+            </div>
+          </details>
+
+          <div class="cloud-section-card download">
+            <div class="cloud-section-title">
+              <span id="cloudSyncEnvironmentLabel">从云端恢复备份</span>
+              <button class="btn btn-secondary btn-sm" id="btnCloudRefresh" type="button">刷新列表</button>
+            </div>
+            <details id="cloudSnapshots" aria-labelledby="cloudSyncEnvironmentLabel">
+              <summary id="cloudSnapshotSelection" class="select-box" style="cursor:pointer; overflow-wrap:anywhere;">选择云端备份</summary>
+              <div id="cloudSnapshotList" style="display:grid; gap:4px; max-height:178px; overflow:auto; padding:6px 0;" aria-live="polite"></div>
+            </details>
+            <div id="cloudSyncPreview" style="font-size:12px; color:var(--text-muted); line-height:1.5;" aria-live="polite"></div>
+            <div id="cloudBatchDetailWrap" hidden style="display:none; gap:6px; align-items:center; flex-wrap:wrap;">
+              <label for="cloudBatchMemberSelect" style="font-size:12px; color:var(--text-muted);">批次包含环境：</label>
+              <select id="cloudBatchMemberSelect" class="select-box" style="flex:1; min-width:200px; height:30px; font-size:12px;"></select>
+              <button class="btn btn-secondary btn-sm" id="btnCloudDownloadSingleFromBatch" type="button">仅恢复该环境</button>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+              <button class="btn btn-secondary btn-sm" id="btnCloudDelete" type="button" style="color:#ef4444;" disabled>删除此云端备份</button>
+              <button class="btn btn-success" id="btnCloudDownload" type="button" disabled>恢复所选备份</button>
+            </div>
+          </div>
+
+          <details id="cloudLocalBackupPanel" class="cloud-section-card">
+            <summary class="select-box" style="cursor:pointer; font-weight:600;">本地备份文件 (.dt-sync.gz)</summary>
+            <div style="display:grid; gap:8px; padding-top:8px;">
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button class="btn btn-secondary" id="btnCloudExportFile" type="button">导出全部到本地备份</button>
+                <button class="btn btn-secondary" id="btnCloudOpenFile" type="button">选择备份文件恢复</button>
+              </div>
+              <div id="cloudFileSelection" hidden style="display:none; flex-direction:column; gap:8px; padding-top:4px; border-top:1px solid var(--border);">
+                <label id="cloudFileLabel" for="cloudFileEnvironments" style="font-size:12px; font-weight:600; color:var(--text-main);"></label>
+                <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                  <select class="select-box" id="cloudFileEnvironments" aria-label="选择文件中的环境" style="flex:1; min-width:200px;"></select>
+                  <button class="btn btn-secondary" id="btnCloudRestoreFile" type="button" disabled>恢复所选环境</button>
+                  <button class="btn btn-primary" id="btnCloudRestoreFileAll" type="button" disabled>恢复全部环境</button>
+                </div>
+              </div>
+              <div id="cloudLegacyBackups" style="flex-wrap:wrap; gap:6px; padding-top:4px; border-top:1px solid var(--border);" hidden>
+                <select class="select-box" id="cloudBackups" aria-label="旧版全量备份" style="flex:1;"></select>
+                <button class="btn btn-secondary" id="btnCloudRestore" type="button" disabled>恢复旧版全量备份</button>
+                <button class="btn btn-secondary" id="btnCloudOpenBackups" type="button">打开备份目录</button>
+              </div>
+            </div>
+          </details>
+
+          <div id="cloudSyncStatus" role="status" style="font-size:12px; color:var(--text-main); min-height:18px; overflow-wrap:anywhere;"></div>
+        </section>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" id="btnCloudModalClose" type="button">关闭</button>
       </div>
     </div>
   </div>
@@ -1522,7 +1690,10 @@
   <div class="modal-overlay" id="envModal">
     <div class="modal-card">
       <div class="modal-header">
-        <div class="modal-title" id="modalTitle">新建环境配置</div>
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <div class="modal-title" id="modalTitle">新建环境配置</div>
+          <span class="tag core-badge" id="modalCoreBadge" data-core="chromium">Chromium</span>
+        </div>
         <div class="modal-close" id="modalClose">&times;</div>
       </div>
       <div class="modal-body">
@@ -1563,11 +1734,11 @@
 
         <!-- 自定义 User-Agent 预设与输入 -->
         <div style="background: var(--bg-sub); padding: 12px; border-radius: 6px; border: 1px solid var(--border);">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-            <div style="font-size: 12px; font-weight: 600; color: #38bdf8; display: inline-flex; align-items: center; gap: 6px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px; flex-wrap: wrap;">
+            <div style="font-size: 12px; font-weight: 600; color: var(--accent); display: inline-flex; align-items: center; gap: 6px;">
               自定义 User-Agent (UA 头)
             </div>
-            <span style="font-size: 11px; color: var(--text-muted);">手动 UA 用于兼容性测试。随机指纹时保留当前 UA。</span>
+            <span style="font-size: 11px; color: var(--text-muted);">推荐留空自动跟随内核；随机指纹时保留当前 UA。</span>
           </div>
           <div class="form-row">
             <div class="form-group" style="max-width: 260px;">
@@ -1602,6 +1773,9 @@
               <input type="text" class="form-input" id="formCustomUa" placeholder="留空则自动跟随内核指纹生成，也可选择左侧预设或手动粘贴...">
             </div>
           </div>
+          <div id="customUaChromiumWarn" class="inline-warn-banner" hidden>
+            注意：Chromium 内核手动覆盖 UA 会导致 User-Agent 与 Client Hints (Sec-CH-UA / Bitness) 不一致，容易触发 Cloudflare 等风控拦截。非特殊测试建议留空。
+          </div>
         </div>
 
         <!-- 远程端口与命令行 -->
@@ -1628,6 +1802,9 @@
               <input type="checkbox" id="formProxyEnabled">
               <label for="formProxyEnabled" style="font-size: 12px; cursor: pointer;">启用代理</label>
             </div>
+          </div>
+          <div id="proxyRunningChromiumWarn" class="inline-warn-banner" style="margin-top: 0; margin-bottom: 10px;" hidden>
+            当前 Chromium 环境正在运行中：无法在线修改代理配置，请先停止该环境后再调整代理。
           </div>
 
           <!-- 4 种格式快捷识别与连通性测试 -->
@@ -1691,15 +1868,19 @@
         </div>
 
         <!-- 目标多域名动态轮换代理池 -->
-        <div style="background: var(--bg-sub); padding: 12px; border-radius: 6px; border: 1px solid var(--border);">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+        <div id="rotatingProxyCard" style="background: var(--bg-sub); padding: 12px; border-radius: 6px; border: 1px solid var(--border);">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px; flex-wrap: wrap;">
             <div style="font-size: 12px; font-weight: 600; color: #ec4899; display: inline-flex; align-items: center; gap: 6px;">
               <span class="embedded-icon" data-icon="bolt" aria-hidden="true"></span> 目标多域名动态轮换代理池
+              <span class="core-only-badge" id="rotatingElectronOnlyBadge" hidden>仅限 Electron 内核</span>
             </div>
             <div style="display: flex; align-items: center; gap: 6px;">
               <input type="checkbox" id="formRotatingEnabled" style="cursor: pointer;">
               <label for="formRotatingEnabled" style="font-size: 12px; cursor: pointer;">启用动态代理池</label>
             </div>
+          </div>
+          <div id="rotatingChromiumWarn" class="inline-warn-banner" style="margin-top: 0; margin-bottom: 6px;" hidden>
+            Chromium 内核不支持动态轮换代理池；如需此功能请新建 Electron 内核环境，或取消勾选以正常启动。
           </div>
           <div id="rotatingProxyPanel" style="display: none; flex-direction: column; gap: 10px; margin-top: 6px;">
             <div class="form-group">
@@ -1732,21 +1913,27 @@
         </div>
 
         <!-- 网页弹窗控制 -->
-        <div style="background: var(--bg-sub); padding: 10px 12px; border-radius: 6px; border: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between;">
-          <div style="display: flex; align-items: center; gap: 8px;">
-            <input type="checkbox" id="formBlockDialogs" style="width: 15px; height: 15px; cursor: pointer;">
-            <label for="formBlockDialogs" style="font-size: 12px; font-weight: 500; color: var(--text-main); cursor: pointer;">
-              屏蔽浏览器网页弹窗 (静默阻止 window.alert / window.confirm，避免自动化脚本卡死)
-            </label>
+        <div id="blockDialogsCard" style="background: var(--bg-sub); padding: 10px 12px; border-radius: 6px; border: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px;">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <input type="checkbox" id="formBlockDialogs" style="width: 15px; height: 15px; cursor: pointer;">
+              <label for="formBlockDialogs" style="font-size: 12px; font-weight: 500; color: var(--text-main); cursor: pointer;">
+                屏蔽浏览器网页弹窗 (静默阻止 window.alert / window.confirm，避免自动化脚本卡死)
+              </label>
+              <span class="core-only-badge" id="blockDialogsElectronOnlyBadge" hidden>仅限 Electron 内核</span>
+            </div>
+            <span style="font-size: 11px; color: var(--text-muted);">(默认不勾选)</span>
           </div>
-          <span style="font-size: 11px; color: var(--text-muted);">(默认不勾选)</span>
+          <div id="blockDialogsChromiumWarn" class="inline-warn-banner" style="margin-top: 0;" hidden>
+            Chromium 内核不支持弹窗屏蔽；请取消勾选，否则启动 Chromium 时会提示冲突。
+          </div>
         </div>
 
         <!-- Chrome 扩展插件设置 -->
         <div style="background: var(--bg-sub); padding: 12px; border-radius: 6px; border: 1px solid var(--border);">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
             <div id="titleExtensions" style="font-size: 12px; font-weight: 600; color: #a78bfa; display: inline-flex; align-items: center; gap: 6px;">加载 Chrome 扩展插件 (支持多个)</div>
-            <button type="button" class="btn btn-secondary btn-sm" id="btnFillTestExtension" style="height: 24px; font-size: 11px;">填入测试插件 (Buster)</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnSelectExtensionDir" style="height: 24px; font-size: 11px;"><span class="embedded-icon" data-icon="folder" aria-hidden="true"></span> 选择扩展目录</button>
           </div>
           <div class="form-group">
             <label class="form-label" style="font-size: 11px;">插件解压目录路径 (多个插件请以分号 ; 或换行分隔):</label>
@@ -1757,10 +1944,10 @@
         <!-- 硬件指纹预览与一键随机 -->
         <div class="fp-preview-card">
           <div style="display: flex; justify-content: space-between; align-items: center;">
-            <div id="titleFp" style="font-size: 12px; font-weight: 600; color: #38bdf8; display: inline-flex; align-items: center; gap: 6px;">硬件与环境指纹</div>
+            <div id="titleFp" style="font-size: 12px; font-weight: 600; color: var(--accent); display: inline-flex; align-items: center; gap: 6px;">硬件与环境指纹</div>
             <button type="button" class="btn btn-secondary btn-sm" id="btnModalRandomFp">随机生成新指纹</button>
           </div>
-          <p id="chromiumFingerprintHint" hidden style="margin: 8px 0 0; color: var(--text-muted); font-size: 11px;">内存、屏幕和显卡型号由 Chromium 决定。随机指纹会更新种子和 Canvas 读值，保留当前 UA。</p>
+          <p id="chromiumFingerprintHint" hidden style="margin: 8px 0 0; color: var(--text-muted); font-size: 11px;">屏幕和显卡型号由 Chromium 按种子决定，内存规范为 4/8 GB。随机指纹会更新种子和 Canvas 读值，保留当前 UA。</p>
           <div class="form-group" id="chromiumSeedGroup" hidden>
             <label class="form-label" for="formChromiumSeed">Chromium 32 位种子</label>
             <input class="form-input" id="formChromiumSeed" type="number" min="0" max="4294967295" step="1" placeholder="自动生成">
@@ -1791,14 +1978,19 @@
               <b id="prevNoise">Canvas+Audio+Rects</b>
             </div>
           </div>
-          <div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border-color); display: flex; align-items: center; gap: 10px;">
+          <div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); display: flex; align-items: center; gap: 10px;">
             <label style="font-size: 12px; color: var(--text-sub); white-space: nowrap; font-weight: 500;">时区选项:</label>
             <select class="form-input" id="formTimezone" style="flex: 1; padding: 4px 10px; height: 32px; font-size: 12px;">
-              <option value="America/New_York">America/New_York (美国/纽约 · 默认随机时区)</option>
+              <option value="America/New_York">America/New_York (美国/纽约 · 东部时间)</option>
+              <option value="America/Chicago">America/Chicago (美国/芝加哥 · 中部时间)</option>
               <option value="America/Los_Angeles">America/Los_Angeles (美国/洛杉矶 · 太平洋时间)</option>
+              <option value="Europe/London">Europe/London (英国/伦敦)</option>
+              <option value="Europe/Berlin">Europe/Berlin (德国/柏林)</option>
+              <option value="Asia/Singapore">Asia/Singapore (新加坡)</option>
               <option value="Asia/Shanghai">Asia/Shanghai (中国/上海 · 北京时间)</option>
+              <option value="Asia/Tokyo">Asia/Tokyo (日本/东京)</option>
+              <option value="UTC">UTC (世界协调时)</option>
             </select>
-            <span style="font-size: 11px; color: var(--text-muted); white-space: nowrap;">* 任何情况下随机时区仅为 America/New_York</span>
           </div>
         </div>
 
@@ -1945,8 +2137,8 @@
       </div>
       <div class="modal-body" style="gap: 14px; padding: 18px 22px;">
         <div style="background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; font-size: 12px; color: var(--text-sub); line-height: 1.5;">
-          <span class="embedded-icon" data-icon="pin" aria-hidden="true"></span> <b>同步原理与说明：</b><br>
-          选择一个运行中的浏览器作为<b>主控端</b>，选中的<b>从属端</b>将实时毫秒级镜像接收主控端的<b>鼠标点击、滚轮滚动、键盘敲击、页面跳转与刷新</b>。支持配合一键平铺使用！
+          <span class="embedded-icon" data-icon="pin" aria-hidden="true"></span> <b>同步原理与说明（仅适用于 Electron 内核）：</b><br>
+          选择一个运行中的 Electron 浏览器作为<b>主控端</b>，选中的<b>从属端</b>将实时镜像接收主控端的<b>鼠标点击、滚轮滚动、键盘输入、快捷键与页面跳转</b>。支持配合一键平铺使用。
         </div>
 
         <div class="form-group">
@@ -2040,6 +2232,9 @@
       const btnThemeSettings = document.getElementById('btnThemeSettings');
       if (btnThemeSettings) btnThemeSettings.innerHTML = `${icon('settings', { size: 13 })} 系统设置`;
 
+      const btnBackupRestore = document.getElementById('btnBackupRestore');
+      if (btnBackupRestore) btnBackupRestore.innerHTML = `${icon('save', { size: 13 })} 备份还原`;
+
       const btnNewEnv = document.getElementById('btnNewEnv');
       if (btnNewEnv) btnNewEnv.innerHTML = `${icon('plus', { size: 13 })} 新建环境`;
 
@@ -2123,17 +2318,88 @@
     }
 
     let allEnvironments = [];
+    let environmentsById = new Map();
+    let groupCountsMap = new Map();
+    let cachedPortCount = 0;
+    let lastFilterGroupSignature = '';
+    let lastSimpleGroupSignature = '';
+    let confirmRandomFingerprint = true;
     let runningStatus = {};
     let selectedIds = new Set();
+    let filteredEnvironments = [];
+    const VIRTUAL_ROW_HEIGHT = 56;
+    const VIRTUAL_OVERSCAN = 4;
+    const MAX_RECYCLED_ROWS = 64;
+    let virtualRenderFrame = 0;
+    let searchRenderFrame = 0;
+    let virtualRenderedStart = -1;
+    let virtualRenderedEnd = -1;
+    let cachedHeaderHeight = 37;
+    let cachedViewportHeight = 560;
+    let lastTopSpacerHeight = -1;
+    let lastBottomSpacerHeight = -1;
+    const activeRows = [];
+    const recycledRowPool = [];
+    const virtualRowNodes = new Map();
+    let virtualTopSpacer = null;
+    let virtualBottomSpacer = null;
+    let rowTemplateEl = null;
     let modalFpData = null;
     let modalPreviewCore = 'chromium';
     let allGroups = ['默认分组'];
+    let staticIconsInitialized = false;
 
+    const ROW_ICONS = {
+      folder11: icon('folder', { size: 11 }),
+      stop12: icon('stop', { size: 12 }),
+      play12: icon('play', { size: 12 }),
+      dice12: icon('dice', { size: 12 }),
+      edit12: icon('edit', { size: 12 }),
+      copy12: icon('copy', { size: 12 }),
+      cookie12: icon('cookie', { size: 12 }),
+      folder12: icon('folder', { size: 12 }),
+      broom12: icon('broom', { size: 12, color: '#f59e0b' }),
+      trash13: icon('trash', { size: 13, color: '#ef4444' })
+    };
+
+    let toastTimer = null;
     function showToast(msg) {
       const box = document.getElementById('toastBox');
       box.textContent = msg;
       box.className = 'toast show';
-      setTimeout(() => { box.className = 'toast'; }, 2600);
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toastTimer = null;
+        box.className = 'toast';
+      }, 2600);
+    }
+
+    function indexEnvironments(list) {
+      environmentsById = new Map();
+      groupCountsMap = new Map();
+      let ports = 0;
+      for (let i = 0; i < list.length; i++) {
+        const env = list[i];
+        if (!env || typeof env !== 'object') continue;
+        environmentsById.set(env.id, env);
+        const group = env.group || '默认分组';
+        env._group = group;
+        env._nameLower = String(env.name ?? '').toLowerCase();
+        env._notesLower = String(env.notes ?? '').toLowerCase();
+        groupCountsMap.set(group, (groupCountsMap.get(group) || 0) + 1);
+        if (env.remotePortEnabled && env.remotePort) ports++;
+      }
+      cachedPortCount = ports;
+    }
+
+    function syncGroupsFromState(state) {
+      if (Array.isArray(state?.groups) && state.groups.length > 0) {
+        allGroups = state.groups;
+        return;
+      }
+      const configured = Array.isArray(state?.settings?.groups) ? state.settings.groups : [];
+      const merged = new Set(['默认分组', ...configured, ...groupCountsMap.keys()]);
+      allGroups = Array.from(merged);
     }
 
     async function refreshGroups() {
@@ -2148,12 +2414,20 @@
     }
 
     async function loadData() {
-      initStaticIcons();
-      await refreshGroups();
+      if (!staticIconsInitialized) {
+        initStaticIcons();
+        staticIconsInitialized = true;
+      }
       const state = await ipcRenderer.invoke('get-state');
+      if (state.activeFont) {
+        applyCustomFont(state.activeFont);
+      }
       updateBrowserCore(state.settings?.browserCore);
-      allEnvironments = state.environments || [];
+      confirmRandomFingerprint = state.settings?.confirmRandomFingerprint !== false;
+      allEnvironments = Array.isArray(state.environments) ? state.environments : [];
       runningStatus = state.running || {};
+      indexEnvironments(allEnvironments);
+      syncGroupsFromState(state);
       updateGroupsDropdown();
       renderTable();
       updateStats();
@@ -2161,329 +2435,726 @@
 
     function updateStats() {
       document.getElementById('statTotal').textContent = allEnvironments.length;
-      const runningCount = Object.keys(runningStatus).length;
-      document.getElementById('statRunning').textContent = runningCount;
-      const portCount = allEnvironments.filter(e => e.remotePortEnabled && e.remotePort).length;
-      document.getElementById('statPorts').textContent = portCount;
+      document.getElementById('statRunning').textContent = Object.keys(runningStatus).length;
+      document.getElementById('statPorts').textContent = cachedPortCount;
     }
 
     function updateGroupsDropdown() {
-      // 1. 顶部栏分类选择下拉框 (包含"全部配置"与各分类配置数量)
+      // 1. 顶部栏分类选择下拉框 (O(G) 读取已预统计的 groupCountsMap，且无变化时跳过 DOM 重建)
       const selectFilter = document.getElementById('filterGroup');
       const savedFilter = localStorage.getItem('dt_filter_group') || '';
       const currentFilter = selectFilter.value || savedFilter;
+      const filterSig = `${allEnvironments.length}|${allGroups.map(g => `${g}:${groupCountsMap.get(g) || 0}`).join('\0')}`;
 
-      selectFilter.innerHTML = `<option value="">全部配置 (所有环境 · ${allEnvironments.length})</option>`;
-      allGroups.forEach(g => {
-        const count = allEnvironments.filter(e => (e.group || '默认分组') === g).length;
-        const opt = document.createElement('option');
-        opt.value = g;
-        opt.textContent = `${g} (${count})`;
-        selectFilter.appendChild(opt);
-      });
+      if (filterSig !== lastFilterGroupSignature) {
+        lastFilterGroupSignature = filterSig;
+        const frag = document.createDocumentFragment();
+        const allOpt = document.createElement('option');
+        allOpt.value = '';
+        allOpt.textContent = `全部配置 (所有环境 · ${allEnvironments.length})`;
+        frag.appendChild(allOpt);
+        for (let i = 0; i < allGroups.length; i++) {
+          const g = allGroups[i];
+          const opt = document.createElement('option');
+          opt.value = g;
+          opt.textContent = `${g} (${groupCountsMap.get(g) || 0})`;
+          frag.appendChild(opt);
+        }
+        selectFilter.replaceChildren(frag);
+      }
       if (currentFilter && allGroups.includes(currentFilter)) {
         selectFilter.value = currentFilter;
       } else {
         selectFilter.value = '';
       }
 
-      // 2. 新建/编辑环境弹窗中的所属分组下拉框
-      const formSelect = document.getElementById('formGroup');
-      const currentFormVal = formSelect.value || '默认分组';
-      formSelect.innerHTML = '';
-      allGroups.forEach(g => {
-        const opt = document.createElement('option');
-        opt.value = g;
-        opt.textContent = g;
-        formSelect.appendChild(opt);
-      });
-      if (allGroups.includes(currentFormVal)) {
-        formSelect.value = currentFormVal;
-      } else if (allGroups.length > 0) {
-        formSelect.value = allGroups[0];
-      }
-
-      // 3. 批量移至分组弹窗中的下拉框
-      const batchSelect = document.getElementById('selectBatchTargetGroup');
-      const currentBatchVal = batchSelect.value || '默认分组';
-      batchSelect.innerHTML = '';
-      allGroups.forEach(g => {
-        const opt = document.createElement('option');
-        opt.value = g;
-        opt.textContent = g;
-        batchSelect.appendChild(opt);
-      });
-      if (allGroups.includes(currentBatchVal)) {
-        batchSelect.value = currentBatchVal;
+      // 2 & 3. 弹窗分组下拉框（仅分组列表变更时重建）
+      const simpleSig = allGroups.join('\0');
+      if (simpleSig !== lastSimpleGroupSignature) {
+        lastSimpleGroupSignature = simpleSig;
+        const formSelect = document.getElementById('formGroup');
+        const currentFormVal = formSelect.value || '默认分组';
+        const formFrag = document.createDocumentFragment();
+        const batchSelect = document.getElementById('selectBatchTargetGroup');
+        const currentBatchVal = batchSelect.value || '默认分组';
+        const batchFrag = document.createDocumentFragment();
+        for (let i = 0; i < allGroups.length; i++) {
+          const g = allGroups[i];
+          const opt1 = document.createElement('option');
+          opt1.value = g;
+          opt1.textContent = g;
+          formFrag.appendChild(opt1);
+          const opt2 = document.createElement('option');
+          opt2.value = g;
+          opt2.textContent = g;
+          batchFrag.appendChild(opt2);
+        }
+        formSelect.replaceChildren(formFrag);
+        if (allGroups.includes(currentFormVal)) {
+          formSelect.value = currentFormVal;
+        } else if (allGroups.length > 0) {
+          formSelect.value = allGroups[0];
+        }
+        batchSelect.replaceChildren(batchFrag);
+        if (allGroups.includes(currentBatchVal)) {
+          batchSelect.value = currentBatchVal;
+        }
       }
     }
 
-    function renderTable() {
+    function updateBatchSelectionLabels() {
+      const n = selectedIds.size;
+      const suffix = n > 0 ? ` (${n})` : '';
+      const btnLaunch = document.getElementById('btnLaunchSelected');
+      const btnGroup = document.getElementById('btnBatchSetGroup');
+      const btnClear = document.getElementById('btnClearSelectedCache');
+      if (btnLaunch) btnLaunch.innerHTML = `${icon('play', { size: 13 })} 启动所选${suffix}`;
+      if (btnGroup) btnGroup.innerHTML = `${icon('folder', { size: 13 })} 批量移至分组${suffix}`;
+      if (btnClear) btnClear.innerHTML = `${icon('broom', { size: 13, color: '#f59e0b' })} 清理所选缓存${suffix}`;
+    }
+
+    function updateCheckAllState() {
+      const checkAll = document.getElementById('checkAll');
+      let selectedVisible = 0;
+      if (selectedIds.size > 0) {
+        for (let i = 0; i < filteredEnvironments.length; i++) {
+          if (selectedIds.has(filteredEnvironments[i].id)) selectedVisible++;
+        }
+      }
+      checkAll.checked = filteredEnvironments.length > 0 && selectedVisible === filteredEnvironments.length;
+      checkAll.indeterminate = selectedVisible > 0 && selectedVisible < filteredEnvironments.length;
+      updateBatchSelectionLabels();
+    }
+
+    function createVirtualSpacer() {
+      const row = document.createElement('tr');
+      row.setAttribute('aria-hidden', 'true');
+      const cell = document.createElement('td');
+      cell.colSpan = 7;
+      cell.style.padding = '0';
+      cell.style.border = '0';
+      cell.style.lineHeight = '0';
+      row.appendChild(cell);
+      return row;
+    }
+
+    function setVirtualSpacerHeight(row, height, isTop) {
+      const spacerHeight = Math.max(0, height);
+      if (isTop) {
+        if (spacerHeight === lastTopSpacerHeight) return;
+        lastTopSpacerHeight = spacerHeight;
+      } else {
+        if (spacerHeight === lastBottomSpacerHeight) return;
+        lastBottomSpacerHeight = spacerHeight;
+      }
+      row.hidden = spacerHeight === 0;
+      row.style.height = `${spacerHeight}px`;
+      row.firstElementChild.style.height = `${spacerHeight}px`;
+    }
+
+    function ensureRowTemplate() {
+      if (rowTemplateEl) return rowTemplateEl;
+      rowTemplateEl = document.createElement('template');
+      rowTemplateEl.innerHTML = `
+        <tr>
+          <td><input type="checkbox" class="row-chk" data-action="select"></td>
+          <td>
+            <div class="env-name-text" style="font-weight: 600; color: var(--text-main); font-size: 13px;"></div>
+            <div class="environment-meta">
+              <span class="tag core-badge" data-core="chromium" title="环境内核">Chromium</span>
+              <span class="tag group-filter-badge" data-action="filter-group" style="cursor: pointer; user-select: none; display: inline-flex; align-items: center; gap: 3px;">${ROW_ICONS.folder11}<span class="group-badge-text"></span></span>
+              <span class="environment-note" hidden></span>
+            </div>
+          </td>
+          <td style="white-space: nowrap;">
+            <div class="status-badge stopped" style="white-space: nowrap;">
+              <div class="pulse-dot" hidden></div>
+              <span class="status-text">已停止</span>
+            </div>
+          </td>
+          <td style="white-space: nowrap;"><span class="port-text" style="white-space: nowrap;"></span></td>
+          <td style="white-space: nowrap;">
+            <div class="proxy-wrap" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 170px;" hidden>
+              <span class="tag proxy"></span>
+              <span class="proxy-addr" style="font-size: 11px; margin-left: 4px; color: var(--text-sub);"></span>
+            </div>
+            <span class="tag direct" style="white-space: nowrap;">直连网络</span>
+          </td>
+          <td class="hardware-summary"></td>
+          <td style="text-align: right; white-space: nowrap; min-width: 510px; width: 510px;">
+            <div class="action-group" style="justify-content: flex-end; display: inline-flex; white-space: nowrap; flex-wrap: nowrap;">
+              <button class="btn btn-success btn-sm" data-action="toggle" title="启动独立指纹窗口">
+                <span class="row-toggle-label toggle-play">${ROW_ICONS.play12} 启动</span>
+                <span class="row-toggle-label toggle-stop" hidden>${ROW_ICONS.stop12} 停止</span>
+              </button>
+              <button class="btn btn-secondary btn-sm" data-action="random-fp" title="随机指纹并自动刷新运行中的页面">${ROW_ICONS.dice12} 改指纹</button>
+              <button class="btn btn-secondary btn-sm" data-action="edit">${ROW_ICONS.edit12} 编辑</button>
+              <button class="btn btn-secondary btn-sm" data-action="clone">${ROW_ICONS.copy12} 复制</button>
+              <button class="btn btn-secondary btn-sm" data-action="cookie">${ROW_ICONS.cookie12} Cookie</button>
+              <button class="btn btn-secondary btn-sm" data-action="dir" title="在资源管理器中打开该环境的独立缓存目录">${ROW_ICONS.folder12} 目录</button>
+              <button class="btn btn-secondary btn-sm" data-action="del-cache" style="color: #f59e0b; margin-left: 6px;" title="彻底清空该环境下的 Cookie 与本地缓存数据 (防误触确认)">${ROW_ICONS.broom12} 删缓存</button>
+              <button class="btn btn-secondary btn-sm" data-action="delete" style="color: #ef4444;" title="删除环境">${ROW_ICONS.trash13}</button>
+            </div>
+          </td>
+        </tr>
+      `.trim();
+      return rowTemplateEl;
+    }
+
+    function createTableRow() {
+      if (recycledRowPool.length > 0) {
+        return recycledRowPool.pop();
+      }
+      const tr = ensureRowTemplate().content.firstElementChild.cloneNode(true);
+      const cells = tr.children;
+      const actionButtons = cells[6].firstElementChild.children;
+      tr._refs = {
+        chk: cells[0].firstElementChild,
+        nameText: cells[1].firstElementChild,
+        coreBadge: cells[1].querySelector('.core-badge'),
+        groupBadge: cells[1].querySelector('.group-filter-badge'),
+        groupText: cells[1].querySelector('.group-badge-text'),
+        noteSpan: cells[1].querySelector('.environment-note'),
+        statusBadge: cells[2].firstElementChild,
+        statusDot: cells[2].querySelector('.pulse-dot'),
+        statusText: cells[2].querySelector('.status-text'),
+        portText: cells[3].firstElementChild,
+        proxyWrap: cells[4].firstElementChild,
+        proxyTag: cells[4].querySelector('.tag.proxy'),
+        proxyAddr: cells[4].querySelector('.proxy-addr'),
+        proxyDirect: cells[4].querySelector('.tag.direct'),
+        fpCell: cells[5],
+        btnToggle: actionButtons[0],
+        togglePlay: actionButtons[0].children[0],
+        toggleStop: actionButtons[0].children[1],
+        btnRandom: actionButtons[1],
+        btnEdit: actionButtons[2],
+        btnClone: actionButtons[3],
+        btnCookie: actionButtons[4],
+        btnDir: actionButtons[5],
+        btnDelCache: actionButtons[6],
+        btnDel: actionButtons[7]
+      };
+      tr._state = {};
+      return tr;
+    }
+
+    function patchTableRow(tr, env, envKey, isRunning, runInfo, isSelected) {
+      const refs = tr._refs;
+      const st = tr._state;
+
+      if (tr.dataset.environmentId !== envKey) {
+        tr.dataset.environmentId = envKey;
+      }
+
+      if (st.selected !== isSelected) {
+        refs.chk.checked = isSelected;
+        st.selected = isSelected;
+      }
+
+      const envName = String(env?.name ?? '');
+      if (st.name !== envName) {
+        refs.nameText.textContent = envName;
+        st.name = envName;
+      }
+
+      const coreKey = env?.browserCore === 'electron' ? 'electron' : 'chromium';
+      if (st.coreKey !== coreKey) {
+        refs.coreBadge.dataset.core = coreKey;
+        refs.coreBadge.textContent = browserCoreName(env?.browserCore);
+        st.coreKey = coreKey;
+      }
+
+      const envGroup = env?._group || env?.group || '默认分组';
+      if (st.group !== envGroup) {
+        refs.groupText.textContent = envGroup;
+        refs.groupBadge.title = `只看该分类：${envGroup}`;
+        refs.groupBadge.dataset.group = envGroup;
+        st.group = envGroup;
+      }
+
+      const envNotes = String(env?.notes ?? '');
+      if (st.notes !== envNotes) {
+        if (envNotes) {
+          refs.noteSpan.textContent = envNotes;
+          refs.noteSpan.title = envNotes;
+          refs.noteSpan.hidden = false;
+        } else {
+          refs.noteSpan.hidden = true;
+          refs.noteSpan.textContent = '';
+        }
+        st.notes = envNotes;
+      }
+
+      const runCore = runInfo ? (runInfo.core || 'electron') : '';
+      if (st.isRunning !== isRunning || st.runCore !== runCore) {
+        if (isRunning) {
+          refs.statusBadge.className = 'status-badge running';
+          refs.statusDot.hidden = false;
+          refs.statusText.textContent = '运行中';
+          refs.statusText.title = browserCoreName(runCore);
+          refs.btnToggle.className = 'btn btn-danger btn-sm';
+          refs.btnToggle.title = '停止该环境浏览器';
+          refs.togglePlay.hidden = true;
+          refs.toggleStop.hidden = false;
+          refs.btnDel.disabled = true;
+          refs.btnDel.style.opacity = '0.35';
+          refs.btnDel.style.cursor = 'not-allowed';
+          refs.btnDel.title = '当前环境正在运行中，不可删除 (请先停止)';
+        } else {
+          refs.statusBadge.className = 'status-badge stopped';
+          refs.statusDot.hidden = true;
+          refs.statusText.textContent = '已停止';
+          refs.statusText.title = '';
+          refs.btnToggle.className = 'btn btn-success btn-sm';
+          refs.btnToggle.title = '启动独立指纹窗口';
+          refs.togglePlay.hidden = false;
+          refs.toggleStop.hidden = true;
+          refs.btnDel.disabled = false;
+          refs.btnDel.style.opacity = '';
+          refs.btnDel.style.cursor = '';
+          refs.btnDel.title = '删除环境';
+        }
+        refs.btnRandom.title = runInfo?.core === 'chromium'
+          ? '随机指纹并重启 Chromium 窗口'
+          : '随机指纹并自动刷新运行中的页面';
+        st.isRunning = isRunning;
+        st.runCore = runCore;
+      }
+
+      const portKey = (env?.remotePortEnabled && env.remotePort) ? String(env.remotePort) : '';
+      if (st.portKey !== portKey) {
+        if (portKey) {
+          refs.portText.className = 'tag port';
+          refs.portText.style.color = '';
+          refs.portText.style.opacity = '';
+          refs.portText.textContent = `CDP: ${portKey}`;
+        } else {
+          refs.portText.className = '';
+          refs.portText.style.color = 'var(--text-muted)';
+          refs.portText.style.opacity = '0.8';
+          refs.portText.textContent = '未开启';
+        }
+        st.portKey = portKey;
+      }
+
+      const hasProxy = Boolean(env?.proxy && env.proxy.enabled && env.proxy.host);
+      const proxyType = hasProxy ? String(env.proxy.type || 'http').toUpperCase() : '';
+      const proxyScope = hasProxy ? (env.proxy.scope === 'rules' ? '指定URL' : '全局') : '';
+      const proxyHost = hasProxy ? String(env.proxy.host) : '';
+      const proxyPort = hasProxy ? String(env.proxy.port ?? '') : '';
+      const proxySig = hasProxy ? `${proxyType}|${proxyHost}:${proxyPort}|${proxyScope}` : '';
+      if (st.proxySig !== proxySig) {
+        if (hasProxy) {
+          refs.proxyWrap.hidden = false;
+          refs.proxyDirect.hidden = true;
+          refs.proxyTag.textContent = proxyType;
+          refs.proxyAddr.textContent = `${proxyHost}:${proxyPort}`;
+          refs.proxyWrap.title = `${proxyType} ${proxyHost}:${proxyPort} (${proxyScope})`;
+        } else {
+          refs.proxyWrap.hidden = true;
+          refs.proxyDirect.hidden = false;
+        }
+        st.proxySig = proxySig;
+      }
+
+      const fp = env?.fp || {};
+      const cores = fp.navigator?.hardwareConcurrency;
+      const memory = fp.navigator?.deviceMemory;
+      const isElectron = coreKey === 'electron';
+      const fpText = (cores ? (isElectron && memory ? `${cores} 核 · ${memory} GB` : `${cores} 核`) : (isElectron && memory ? `${memory} GB` : '—'));
+      if (st.fpText !== fpText) {
+        refs.fpCell.textContent = fpText;
+        st.fpText = fpText;
+      }
+      const fpTitle = [
+        isElectron ? fp.webgl?.renderer : '',
+        isElectron && fp.screen ? `${fp.screen.width} × ${fp.screen.height}` : '',
+        env?.timezone || fp.timezone,
+        env?.language,
+        env?.customUa ? `自定义 UA: ${env.customUa}` : ''
+      ].filter(Boolean).join('\n');
+      if (st.fpTitle !== fpTitle) {
+        refs.fpCell.title = fpTitle;
+        st.fpTitle = fpTitle;
+      }
+
+      const canManageCookies = (runInfo ? (runInfo.core || 'electron') : env?.browserCore) === 'electron';
+      if (st.canManageCookies !== canManageCookies) {
+        refs.btnCookie.disabled = !canManageCookies;
+        refs.btnCookie.title = canManageCookies ? '导入或导出 Cookie (JSON / Netscape)' : 'Cookie 导入导出适用于 Electron 内核';
+        st.canManageCookies = canManageCookies;
+      }
+    }
+
+    function captureEnvironmentRowFocus() {
+      const active = document.activeElement;
       const tbody = document.getElementById('envTableBody');
+      const row = active?.closest('tr[data-environment-id]');
+      if (!row || !tbody.contains(active)) return null;
+      if (active.matches('input[type="checkbox"]')) {
+        return { environmentId: row.dataset.environmentId, type: 'checkbox' };
+      }
+      const action = active.dataset?.action;
+      return action
+        ? { environmentId: row.dataset.environmentId, type: 'action', action }
+        : null;
+    }
+
+    function restoreEnvironmentRowFocus(focus) {
+      if (!focus) return;
+      const row = virtualRowNodes.get(focus.environmentId);
+      if (!row) return;
+      const target = focus.type === 'checkbox'
+        ? row._refs?.chk
+        : row.querySelector(`button[data-action="${focus.action}"]`);
+      if (target && target !== document.activeElement) {
+        target.focus({ preventScroll: true });
+      }
+    }
+
+    function refreshViewportMetrics() {
+      const scroll = document.querySelector('.table-scroll');
+      if (!scroll) return;
+      const thead = scroll.querySelector('thead');
+      if (thead && thead.offsetHeight > 0) cachedHeaderHeight = thead.offsetHeight;
+      if (scroll.clientHeight > 0) cachedViewportHeight = scroll.clientHeight;
+    }
+
+    function renderTable(resetScroll = false) {
+      const scroll = document.querySelector('.table-scroll');
+      const preservedFocus = resetScroll ? null : captureEnvironmentRowFocus();
       const keyword = document.getElementById('searchKeyword').value.trim().toLowerCase();
       const filterGroup = document.getElementById('filterGroup').value;
       const filterStatus = document.getElementById('filterStatus').value;
 
-      tbody.innerHTML = '';
-
-      const filtered = allEnvironments.filter(env => {
-        if (keyword && !env.name.toLowerCase().includes(keyword) && !(env.notes && env.notes.toLowerCase().includes(keyword))) {
-          return false;
+      if (!keyword && !filterGroup && filterStatus === 'all') {
+        filteredEnvironments = allEnvironments;
+      } else {
+        const result = [];
+        for (let i = 0; i < allEnvironments.length; i++) {
+          const env = allEnvironments[i];
+          if (keyword) {
+            const nameLower = env._nameLower !== undefined ? env._nameLower : String(env?.name ?? '').toLowerCase();
+            const notesLower = env._notesLower !== undefined ? env._notesLower : String(env?.notes ?? '').toLowerCase();
+            if (!nameLower.includes(keyword) && !notesLower.includes(keyword)) continue;
+          }
+          if (filterGroup && (env._group || env.group || '默认分组') !== filterGroup) continue;
+          if (filterStatus !== 'all') {
+            const isRunning = Boolean(runningStatus[env.id]);
+            if (filterStatus === 'running' && !isRunning) continue;
+            if (filterStatus === 'stopped' && isRunning) continue;
+          }
+          result.push(env);
         }
-        if (filterGroup && (env.group || '默认分组') !== filterGroup) return false;
-        const isRunning = Boolean(runningStatus[env.id]);
-        if (filterStatus === 'running' && !isRunning) return false;
-        if (filterStatus === 'stopped' && isRunning) return false;
-        return true;
-      });
+        filteredEnvironments = result;
+      }
 
-      filtered.forEach(env => {
-        const tr = document.createElement('tr');
-        const isRunning = Boolean(runningStatus[env.id]);
-        const runInfo = runningStatus[env.id];
+      if (resetScroll) {
+        if (scroll.scrollTop !== 0) scroll.scrollTop = 0;
+      } else {
+        const maxTop = Math.max(0, filteredEnvironments.length * VIRTUAL_ROW_HEIGHT - cachedViewportHeight);
+        if (scroll.scrollTop > maxTop) scroll.scrollTop = maxTop;
+      }
+      renderVisibleRows(true);
+      if (!resetScroll && preservedFocus) {
+        restoreEnvironmentRowFocus(preservedFocus);
+      }
+      updateCheckAllState();
+    }
 
-        // 复选框
-        const tdCheck = document.createElement('td');
-        const chk = document.createElement('input');
-        chk.type = 'checkbox';
-        chk.checked = selectedIds.has(env.id);
-        chk.addEventListener('change', () => {
-          chk.checked ? selectedIds.add(env.id) : selectedIds.delete(env.id);
-        });
-        tdCheck.appendChild(chk);
-        tr.appendChild(tdCheck);
+    function renderVisibleRows(force = false) {
+      const tbody = document.getElementById('envTableBody');
+      const scroll = document.querySelector('.table-scroll');
+      if (cachedViewportHeight <= 0 || cachedHeaderHeight <= 0) {
+        refreshViewportMetrics();
+      }
+      const headerHeight = cachedHeaderHeight;
+      const visibleCount = Math.max(1, Math.ceil(Math.max(0, cachedViewportHeight - headerHeight) / VIRTUAL_ROW_HEIGHT));
+      const rawStart = Math.floor(Math.max(0, scroll.scrollTop - headerHeight) / VIRTUAL_ROW_HEIGHT);
+      const maxStart = Math.max(0, filteredEnvironments.length - visibleCount - VIRTUAL_OVERSCAN * 2);
+      const start = Math.min(maxStart, Math.max(0, rawStart - VIRTUAL_OVERSCAN));
+      const end = Math.min(filteredEnvironments.length, start + visibleCount + VIRTUAL_OVERSCAN * 2);
 
-        // 环境名称与所属分组 (带分类徽章快速筛选)
-        const tdName = document.createElement('td');
-        const envGroup = env.group || '默认分组';
-        const safeName = escapeHtml(env.name);
-        const safeNotes = escapeHtml(env.notes || '');
-        const safeGroup = escapeHtml(envGroup);
-        tdName.innerHTML = `
-          <div style="font-weight: 600; color: var(--text-main); font-size: 13px;">${safeName}</div>
-          <div class="environment-meta">
-            <span class="tag core-badge" data-core="${env.browserCore === 'electron' ? 'electron' : 'chromium'}" title="环境内核">${browserCoreName(env.browserCore)}</span>
-            <span class="tag group-filter-badge" style="cursor: pointer; user-select: none; display: inline-flex; align-items: center; gap: 3px;" title="只看该分类：${safeGroup}">${icon('folder', { size: 11 })}<span>${safeGroup}</span></span>
-            ${safeNotes ? `<span class="environment-note" title="${safeNotes}">${safeNotes}</span>` : ''}
-          </div>
-        `;
-        const groupBadge = tdName.querySelector('.group-filter-badge');
-        if (groupBadge) {
-          groupBadge.addEventListener('click', (e) => {
-            e.stopPropagation();
-            document.getElementById('filterGroup').value = envGroup;
-            localStorage.setItem('dt_filter_group', envGroup);
-            renderTable();
-          });
+      if (!force && start === virtualRenderedStart && end === virtualRenderedEnd) return;
+
+      if (!virtualTopSpacer || !virtualBottomSpacer) {
+        virtualTopSpacer = createVirtualSpacer();
+        virtualBottomSpacer = createVirtualSpacer();
+        tbody.replaceChildren(virtualTopSpacer, virtualBottomSpacer);
+        lastTopSpacerHeight = -1;
+        lastBottomSpacerHeight = -1;
+      }
+
+      const existingEmpty = tbody.querySelector('.empty-table-row');
+      if (filteredEnvironments.length === 0) {
+        for (let i = 0; i < activeRows.length; i++) {
+          const row = activeRows[i];
+          virtualRowNodes.delete(row.dataset.environmentId);
+          row.remove();
+          if (recycledRowPool.length < MAX_RECYCLED_ROWS) recycledRowPool.push(row);
         }
-        tr.appendChild(tdName);
+        activeRows.length = 0;
+        setVirtualSpacerHeight(virtualTopSpacer, 0, true);
+        setVirtualSpacerHeight(virtualBottomSpacer, 0, false);
+        const hasFilters = Boolean(
+          document.getElementById('searchKeyword').value.trim() ||
+          document.getElementById('filterGroup').value ||
+          document.getElementById('filterStatus').value !== 'all'
+        );
+        const emptyRow = existingEmpty || document.createElement('tr');
+        emptyRow.className = 'empty-table-row';
+        emptyRow.innerHTML = `<td colspan="7"><div style="display:flex; flex-direction:column; align-items:center; gap:8px;">
+          <div style="font-size:14px; font-weight:600; color:var(--text-main);">${hasFilters ? '没有符合筛选条件的环境' : '还没有创建任何指纹环境'}</div>
+          <div style="font-size:12px; color:var(--text-muted);">${hasFilters ? '请尝试清空搜索关键词或切换分组与状态筛选。' : '点击左上角「新建环境」创建第一个独立指纹浏览器实例。'}</div>
+        </div></td>`;
+        if (!existingEmpty) tbody.insertBefore(emptyRow, virtualBottomSpacer);
+        virtualRenderedStart = 0;
+        virtualRenderedEnd = 0;
+        return;
+      }
+      if (existingEmpty) existingEmpty.remove();
 
-        // 运行状态
-        const tdStatus = document.createElement('td');
-        tdStatus.style.whiteSpace = 'nowrap';
-        if (isRunning) {
-          tdStatus.innerHTML = `
-            <div class="status-badge running" style="white-space: nowrap;">
-              <div class="pulse-dot"></div>
-              <span title="${browserCoreName(runInfo.core || 'electron')}">运行中</span>
-            </div>
-          `;
-        } else {
-          tdStatus.innerHTML = `
-            <div class="status-badge stopped" style="white-space: nowrap;">
-              <span>已停止</span>
-            </div>
-          `;
+      const count = end - start;
+      const desiredEntries = new Array(count);
+      const desiredIds = new Set();
+      for (let i = 0; i < count; i++) {
+        const env = filteredEnvironments[start + i];
+        const envKey = String(env?.id ?? `__row_${start + i}`);
+        desiredEntries[i] = { env, envKey };
+        desiredIds.add(envKey);
+      }
+
+      // 增量按 key 复用：按当前 DOM 顺序收集滑出视口的行（FIFO 复用），
+      // 滚轮微滚时视口内已有行零改动；大幅跳转或搜索时按原 DOM 顺序原地复用，零次 insertBefore 节点重排！
+      const reusable = [];
+      for (let i = 0; i < activeRows.length; i++) {
+        const row = activeRows[i];
+        const envKey = row.dataset.environmentId;
+        if (!desiredIds.has(envKey)) {
+          reusable.push(row);
+          virtualRowNodes.delete(envKey);
         }
-        tr.appendChild(tdStatus);
+      }
 
-        // 远程端口 (严格单行禁止错位折行)
-        const tdPort = document.createElement('td');
-        tdPort.style.whiteSpace = 'nowrap';
-        if (env.remotePortEnabled && env.remotePort) {
-          tdPort.innerHTML = `<span class="tag port" style="white-space: nowrap;">CDP: ${escapeHtml(env.remotePort)}</span>`;
-        } else {
-          tdPort.innerHTML = `<span style="color: var(--text-muted); opacity: 0.8; white-space: nowrap;">未开启</span>`;
+      const desiredRows = new Array(count);
+      const newlyAttached = [];
+      let reusableIndex = 0;
+      for (let i = 0; i < count; i++) {
+        const { env, envKey } = desiredEntries[i];
+        let row = virtualRowNodes.get(envKey);
+        const isReusedInPlace = Boolean(row);
+        if (!row) {
+          if (reusableIndex < reusable.length) {
+            row = reusable[reusableIndex++];
+          } else {
+            row = createTableRow();
+            newlyAttached.push(row);
+          }
+          virtualRowNodes.set(envKey, row);
         }
-        tr.appendChild(tdPort);
-
-        // 代理信息 (单行防撑开)
-        const tdProxy = document.createElement('td');
-        tdProxy.style.whiteSpace = 'nowrap';
-        if (env.proxy && env.proxy.enabled && env.proxy.host) {
-          const type = (env.proxy.type || 'http').toUpperCase();
-          const scope = env.proxy.scope === 'rules' ? '指定URL' : '全局';
-          const safeHost = escapeHtml(env.proxy.host);
-          const safePort = escapeHtml(env.proxy.port);
-          tdProxy.innerHTML = `
-            <div style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 170px;" title="${type} ${safeHost}:${safePort} (${scope})">
-              <span class="tag proxy">${type}</span>
-              <span style="font-size: 11px; margin-left: 4px; color: var(--text-sub);">${safeHost}:${safePort}</span>
-            </div>
-          `;
-        } else {
-          tdProxy.innerHTML = `<span class="tag direct" style="white-space: nowrap;">直连网络</span>`;
-        }
-        tr.appendChild(tdProxy);
-
-        const tdFp = document.createElement('td');
-        tdFp.className = 'hardware-summary';
-        const fp = env.fp || {};
-        const cores = fp.navigator?.hardwareConcurrency;
-        const memory = fp.navigator?.deviceMemory;
-        const hardware = [cores ? cores + ' 核' : ''];
-        const isElectron = env.browserCore === 'electron';
-        if (isElectron && memory) hardware.push(memory + ' GB');
-        tdFp.textContent = hardware.filter(Boolean).join(' · ') || '—';
-        tdFp.title = [
-          isElectron ? fp.webgl?.renderer : '',
-          isElectron && fp.screen ? fp.screen.width + ' × ' + fp.screen.height : '',
-          env.timezone || fp.timezone,
-          env.language,
-          env.customUa ? '自定义 UA: ' + env.customUa : '',
-        ].filter(Boolean).join('\n');
-        tr.appendChild(tdFp);
-
-        // 操作组
-        const tdActions = document.createElement('td');
-        tdActions.style.textAlign = 'right';
-        tdActions.style.whiteSpace = 'nowrap';
-        tdActions.style.minWidth = '510px';
-        tdActions.style.width = '510px';
-
-        const actionGroup = document.createElement('div');
-        actionGroup.className = 'action-group';
-        actionGroup.style.justifyContent = 'flex-end';
-        actionGroup.style.display = 'inline-flex';
-        actionGroup.style.whiteSpace = 'nowrap';
-        actionGroup.style.flexWrap = 'nowrap';
-
-        // 启动/停止按钮
-        const btnToggle = document.createElement('button');
-        if (isRunning) {
-          btnToggle.className = 'btn btn-danger btn-sm';
-          btnToggle.innerHTML = `${icon('stop', { size: 12 })} 停止`;
-          btnToggle.title = '停止该环境浏览器';
-          btnToggle.addEventListener('click', async () => {
-            await ipcRenderer.invoke('stop-env', env.id);
-            showToast(`已停止 "${env.name}"`);
-          });
-        } else {
-          btnToggle.className = 'btn btn-success btn-sm';
-          btnToggle.innerHTML = `${icon('play', { size: 12 })} 启动`;
-          btnToggle.title = '启动独立指纹窗口';
-          btnToggle.addEventListener('click', async () => {
-            const res = await ipcRenderer.invoke('launch-env', env.id);
-            showToast(res.message);
-          });
-        }
-        actionGroup.appendChild(btnToggle);
-
-        // 随机指纹 (支持热生效)
-        const btnRandom = document.createElement('button');
-        btnRandom.className = 'btn btn-secondary btn-sm';
-        btnRandom.title = runInfo?.core === 'chromium' ? '随机指纹并重启 Chromium 窗口' : '随机指纹并自动刷新运行中的页面';
-        btnRandom.innerHTML = `${icon('dice', { size: 12 })} 改指纹`;
-        btnRandom.addEventListener('click', async () => {
-          btnRandom.disabled = true;
+        if (force || !isReusedInPlace) {
           try {
-            const result = await ipcRenderer.invoke('random-fp', env.id);
-            const status = result.restarted ? '，Chromium 已重启' : result.hotReloaded ? '，已热更新运行窗口' : '';
-            showToast(`已重置 "${env.name}" 的硬件指纹${status}`);
+            const isRunning = Boolean(runningStatus[env.id]);
+            const runInfo = runningStatus[env.id];
+            patchTableRow(row, env, envKey, isRunning, runInfo, selectedIds.has(env.id));
           } catch (error) {
-            alert('修改指纹失败：' + error.message);
-          } finally {
-            btnRandom.disabled = false;
+            console.error('渲染环境列表项失败:', env?.id, error);
           }
-        });
-        actionGroup.appendChild(btnRandom);
-
-        // 编辑
-        const btnEdit = document.createElement('button');
-        btnEdit.className = 'btn btn-secondary btn-sm';
-        btnEdit.innerHTML = `${icon('edit', { size: 12 })} 编辑`;
-        btnEdit.addEventListener('click', () => openEditModal(env));
-        actionGroup.appendChild(btnEdit);
-
-        // 复制
-        const btnClone = document.createElement('button');
-        btnClone.className = 'btn btn-secondary btn-sm';
-        btnClone.innerHTML = `${icon('copy', { size: 12 })} 复制`;
-        btnClone.addEventListener('click', async () => {
-          await ipcRenderer.invoke('clone-env', { id: env.id });
-          showToast(`已克隆并生成独立新指纹！`);
-        });
-        actionGroup.appendChild(btnClone);
-
-        // Cookie 导入导出
-        const btnCookie = document.createElement('button');
-        btnCookie.className = 'btn btn-secondary btn-sm';
-        const canManageCookies = (runInfo ? runInfo.core || 'electron' : env.browserCore) === 'electron';
-        btnCookie.disabled = !canManageCookies;
-        btnCookie.title = canManageCookies ? '导入或导出 Cookie (JSON / Netscape)' : 'Cookie 导入导出适用于 Electron 内核';
-        btnCookie.innerHTML = `${icon('cookie', { size: 12 })} Cookie`;
-        btnCookie.addEventListener('click', () => openCookieModal(env));
-        actionGroup.appendChild(btnCookie);
-
-        // 打开缓存目录
-        const btnDir = document.createElement('button');
-        btnDir.className = 'btn btn-secondary btn-sm';
-        btnDir.title = '在资源管理器中打开该环境的独立缓存目录';
-        btnDir.innerHTML = `${icon('folder', { size: 12 })} 目录`;
-        btnDir.addEventListener('click', async () => {
-          try {
-            const error = await ipcRenderer.invoke('open-environment-directory', env.id);
-            if (error) alert(error);
-          } catch (err) {
-            alert('无法打开环境目录：' + err.message);
-          }
-        });
-        actionGroup.appendChild(btnDir);
-
-        // 删除缓存目录 (带防误触二次确认，增加安全间距)
-        const btnDelCache = document.createElement('button');
-        btnDelCache.className = 'btn btn-secondary btn-sm';
-        btnDelCache.style.color = '#f59e0b';
-        btnDelCache.style.marginLeft = '6px';
-        btnDelCache.innerHTML = `${icon('broom', { size: 12, color: '#f59e0b' })} 删缓存`;
-        btnDelCache.title = '彻底清空该环境下的 Cookie 与本地缓存数据 (防误触确认)';
-        btnDelCache.addEventListener('click', () => {
-          if (isRunning) {
-            alert(`环境 "${env.name}" 当前正在运行中，清理缓存前请先停止该环境！`);
-            return;
-          }
-          openClearCacheModal(env.id, env.name);
-        });
-        actionGroup.appendChild(btnDelCache);
-
-        // 删除 (运行中禁用，避免误删导致崩溃)
-        const btnDel = document.createElement('button');
-        btnDel.className = 'btn btn-secondary btn-sm';
-        btnDel.style.color = '#ef4444';
-        btnDel.innerHTML = icon('trash', { size: 13, color: '#ef4444' });
-        if (isRunning) {
-          btnDel.disabled = true;
-          btnDel.style.opacity = '0.35';
-          btnDel.style.cursor = 'not-allowed';
-          btnDel.title = '当前环境正在运行中，不可删除 (请先停止)';
-        } else {
-          btnDel.disabled = false;
-          btnDel.title = '删除环境';
-          btnDel.addEventListener('click', async () => {
-            if (confirm(`确定要删除环境 "${env.name}" 吗？`)) {
-              await ipcRenderer.invoke('delete-env', env.id);
-              showToast(`已删除环境`);
-            }
-          });
         }
-        actionGroup.appendChild(btnDel);
+        desiredRows[i] = row;
+      }
 
-        tdActions.appendChild(actionGroup);
-        tr.appendChild(tdActions);
+      // 多余的滑出行移出 DOM 放回回收池（保持 DOM 仅存在当前可见行）
+      for (let i = reusableIndex; i < reusable.length; i++) {
+        const row = reusable[i];
+        row.remove();
+        if (recycledRowPool.length < MAX_RECYCLED_ROWS) {
+          recycledRowPool.push(row);
+        }
+      }
 
-        tbody.appendChild(tr);
+      setVirtualSpacerHeight(virtualTopSpacer, start * VIRTUAL_ROW_HEIGHT, true);
+      setVirtualSpacerHeight(virtualBottomSpacer, Math.max(0, filteredEnvironments.length - end) * VIRTUAL_ROW_HEIGHT, false);
+
+      if (newlyAttached.length === count && activeRows.length === 0) {
+        const frag = document.createDocumentFragment();
+        for (let i = 0; i < count; i++) frag.appendChild(desiredRows[i]);
+        tbody.insertBefore(frag, virtualBottomSpacer);
+      } else {
+        let nextNode = virtualBottomSpacer;
+        for (let i = count - 1; i >= 0; i--) {
+          const row = desiredRows[i];
+          if (row.nextSibling !== nextNode) {
+            tbody.insertBefore(row, nextNode);
+          }
+          nextNode = row;
+        }
+        const firstRow = desiredRows[0] || virtualBottomSpacer;
+        if (virtualTopSpacer.nextSibling !== firstRow) {
+          tbody.insertBefore(virtualTopSpacer, firstRow);
+        }
+      }
+
+      activeRows.length = 0;
+      for (let i = 0; i < count; i++) activeRows.push(desiredRows[i]);
+
+      virtualRenderedStart = start;
+      virtualRenderedEnd = end;
+    }
+
+    function patchVisibleRowsForRunningChange() {
+      for (let i = 0; i < activeRows.length; i++) {
+        const row = activeRows[i];
+        const envId = row.dataset.environmentId;
+        const env = environmentsById.get(envId);
+        if (!env) continue;
+        const isRunning = Boolean(runningStatus[envId]);
+        patchTableRow(row, env, envId, isRunning, runningStatus[envId], selectedIds.has(envId));
+      }
+    }
+
+    function syncVisibleRowCheckboxes() {
+      for (let i = 0; i < activeRows.length; i++) {
+        const row = activeRows[i];
+        const envId = row.dataset.environmentId;
+        const isSelected = selectedIds.has(envId);
+        if (row._state.selected !== isSelected) {
+          row._refs.chk.checked = isSelected;
+          row._state.selected = isSelected;
+        }
+      }
+    }
+
+    // 单一事件委托：彻底消除每行 10 个闭包监听器的反复创建与销毁
+    const envTableBodyEl = document.getElementById('envTableBody');
+    envTableBodyEl.addEventListener('change', (e) => {
+      const target = e.target;
+      if (!target || target.dataset?.action !== 'select') return;
+      const row = target.closest('tr[data-environment-id]');
+      if (!row) return;
+      const envId = row.dataset.environmentId;
+      if (target.checked) selectedIds.add(envId);
+      else selectedIds.delete(envId);
+      if (row._state) row._state.selected = target.checked;
+      updateCheckAllState();
+    });
+
+    envTableBodyEl.addEventListener('click', async (e) => {
+      const actionEl = e.target.closest('[data-action]');
+      if (!actionEl) return;
+      const action = actionEl.dataset.action;
+      if (action === 'select') return;
+      const row = actionEl.closest('tr[data-environment-id]');
+      if (!row) return;
+      const envId = row.dataset.environmentId;
+      const env = environmentsById.get(envId);
+      if (!env) return;
+
+      if (action === 'filter-group') {
+        e.stopPropagation();
+        const envGroup = actionEl.dataset.group || env._group || env.group || '默认分组';
+        document.getElementById('filterGroup').value = envGroup;
+        localStorage.setItem('dt_filter_group', envGroup);
+        renderTable(true);
+        return;
+      }
+
+      if (action === 'toggle') {
+        const isRunning = Boolean(runningStatus[env.id]);
+        if (isRunning) {
+          await ipcRenderer.invoke('stop-env', env.id);
+          showToast(`已停止 "${env.name}"`);
+        } else {
+          const res = await ipcRenderer.invoke('launch-env', env.id);
+          showToast(res.message);
+        }
+        return;
+      }
+
+      if (action === 'random-fp') {
+        if (confirmRandomFingerprint && !confirm(`确认修改环境「${env.name}」的指纹吗？\n\n修改后无法自动还原原指纹。`)) return;
+        actionEl.disabled = true;
+        try {
+          const result = await ipcRenderer.invoke('random-fp', env.id);
+          const status = result.restarted ? '，Chromium 已重启' : result.hotReloaded ? '，已热更新运行窗口' : '';
+          showToast(`已重置 "${env.name}" 的硬件指纹${status}`);
+        } catch (error) {
+          alert('修改指纹失败：' + error.message);
+        } finally {
+          actionEl.disabled = false;
+        }
+        return;
+      }
+
+      if (action === 'edit') {
+        openEditModal(env);
+        return;
+      }
+
+      if (action === 'clone') {
+        await ipcRenderer.invoke('clone-env', { id: env.id });
+        showToast('已克隆并生成独立新指纹！');
+        return;
+      }
+
+      if (action === 'cookie') {
+        if (!actionEl.disabled) openCookieModal(env);
+        return;
+      }
+
+      if (action === 'dir') {
+        try {
+          const error = await ipcRenderer.invoke('open-environment-directory', env.id);
+          if (error) alert(error);
+        } catch (err) {
+          alert('无法打开环境目录：' + err.message);
+        }
+        return;
+      }
+
+      if (action === 'del-cache') {
+        if (Boolean(runningStatus[env.id])) {
+          alert(`环境 "${env.name}" 当前正在运行中，清理缓存前请先停止该环境！`);
+          return;
+        }
+        openClearCacheModal(env.id, env.name);
+        return;
+      }
+
+      if (action === 'delete') {
+        if (actionEl.disabled || Boolean(runningStatus[env.id])) return;
+        if (confirm(`确定要删除环境 "${env.name}" 吗？`)) {
+          await ipcRenderer.invoke('delete-env', env.id);
+          showToast('已删除环境');
+        }
+      }
+    });
+
+    function scheduleVisibleRows() {
+      if (virtualRenderFrame) return;
+      virtualRenderFrame = requestAnimationFrame(() => {
+        virtualRenderFrame = 0;
+        renderVisibleRows();
       });
     }
+
+    const tableScroll = document.querySelector('.table-scroll');
+    tableScroll.addEventListener('scroll', () => {
+      scheduleVisibleRows();
+    }, { passive: true });
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(() => {
+        refreshViewportMetrics();
+        scheduleVisibleRows();
+      }).observe(tableScroll);
+    } else {
+      window.addEventListener('resize', () => {
+        refreshViewportMetrics();
+        scheduleVisibleRows();
+      });
+    }
+    refreshViewportMetrics();
 
     // Modal 处理逻辑
     const modal = document.getElementById('envModal');
@@ -2499,17 +3170,25 @@
 
     async function openEditModal(env = null) {
       try {
-        await refreshGroups();
+        if (env && env.id) {
+          try {
+            const fullEnv = await ipcRenderer.invoke('get-env', env.id);
+            if (fullEnv) env = fullEnv;
+          } catch (_) {}
+        }
         updateGroupsDropdown();
         document.getElementById('modalTitle').textContent = env ? `编辑环境: ${env.name}` : '新建指纹环境配置';
         document.getElementById('editEnvId').value = env ? env.id : '';
 
-        // 自动计算不重复的默认名称
+        // O(N) 计算不重复的默认名称
         let defaultName = `环境 ${allEnvironments.length + 1}`;
-        let counter = allEnvironments.length + 1;
-        while (allEnvironments.some(e => e.name === defaultName)) {
-          counter++;
-          defaultName = `环境 ${counter}`;
+        if (!env) {
+          const existingNames = new Set(allEnvironments.map(e => e.name));
+          let counter = allEnvironments.length + 1;
+          while (existingNames.has(defaultName)) {
+            counter++;
+            defaultName = `环境 ${counter}`;
+          }
         }
         document.getElementById('formName').value = env ? env.name : defaultName;
 
@@ -2523,7 +3202,17 @@
         }
         formGroupSelect.value = targetGroup;
         document.getElementById('formUrl').value = env ? env.url : 'dt://fingerprint-test';
-        document.getElementById('formLang').value = env ? env.language || 'en-US' : 'en-US';
+        const langSelect = document.getElementById('formLang');
+        const targetLanguage = env ? (env.language || env.fp?.navigator?.languages?.[0] || 'en-US') : 'en-US';
+        langSelect.querySelectorAll('option[data-custom-language="true"]').forEach(option => option.remove());
+        if (!Array.from(langSelect.options).some(option => option.value === targetLanguage)) {
+          const option = document.createElement('option');
+          option.value = targetLanguage;
+          option.textContent = `${targetLanguage} (自定义语言)`;
+          option.dataset.customLanguage = 'true';
+          langSelect.appendChild(option);
+        }
+        langSelect.value = targetLanguage;
         const tz = env ? (env.timezone || env.fp?.timezone || 'America/New_York') : 'America/New_York';
         const tzSelect = document.getElementById('formTimezone');
         if (!Array.from(tzSelect.options).some(o => o.value === tz)) {
@@ -2621,10 +3310,49 @@
         testResEl.style.display = 'none';
         testResEl.textContent = '';
 
-        // 指纹
+        // 指纹与内核差异化 UI 提示
         modalPreviewCore = env?.browserCore ?? currentBrowserCore;
-        document.getElementById('chromiumFingerprintHint').hidden = modalPreviewCore !== 'chromium';
-        document.getElementById('chromiumSeedGroup').hidden = modalPreviewCore !== 'chromium';
+        const isChromiumModal = modalPreviewCore === 'chromium';
+        const isRunningChromiumModal = Boolean(env && isChromiumModal && runningStatus[env.id]);
+        const modalCoreBadge = document.getElementById('modalCoreBadge');
+        if (modalCoreBadge) {
+          modalCoreBadge.dataset.core = modalPreviewCore;
+          modalCoreBadge.textContent = browserCoreName(modalPreviewCore);
+        }
+        document.getElementById('chromiumFingerprintHint').hidden = !isChromiumModal;
+        document.getElementById('chromiumSeedGroup').hidden = !isChromiumModal;
+        document.getElementById('proxyRunningChromiumWarn').hidden = !isRunningChromiumModal;
+
+        // 标记并限制仅 Electron 支持的功能（动态轮换代理池、屏蔽弹窗），避免 Chromium 环境保存后启动报错
+        const rotatingCard = document.getElementById('rotatingProxyCard');
+        const rotatingBadge = document.getElementById('rotatingElectronOnlyBadge');
+        const rotatingWarn = document.getElementById('rotatingChromiumWarn');
+        const blockCard = document.getElementById('blockDialogsCard');
+        const blockBadge = document.getElementById('blockDialogsElectronOnlyBadge');
+        const blockWarn = document.getElementById('blockDialogsChromiumWarn');
+        const blockChk = document.getElementById('formBlockDialogs');
+
+        if (rotatingBadge) rotatingBadge.hidden = !isChromiumModal;
+        if (blockBadge) blockBadge.hidden = !isChromiumModal;
+        if (isChromiumModal) {
+          formRotatingEnabled.disabled = !formRotatingEnabled.checked;
+          if (rotatingCard) rotatingCard.classList.toggle('section-disabled-hint', !formRotatingEnabled.checked);
+          if (rotatingWarn) rotatingWarn.hidden = false;
+          blockChk.disabled = !blockChk.checked;
+          if (blockCard) blockCard.classList.toggle('section-disabled-hint', !blockChk.checked);
+          if (blockWarn) blockWarn.hidden = !blockChk.checked;
+        } else {
+          formRotatingEnabled.disabled = false;
+          if (rotatingCard) rotatingCard.classList.remove('section-disabled-hint');
+          if (rotatingWarn) rotatingWarn.hidden = true;
+          blockChk.disabled = false;
+          if (blockCard) blockCard.classList.remove('section-disabled-hint');
+          if (blockWarn) blockWarn.hidden = true;
+        }
+
+        const customUaWarn = document.getElementById('customUaChromiumWarn');
+        if (customUaWarn) customUaWarn.hidden = !(isChromiumModal && Boolean(customUa));
+
         modalFpData = env?.fp || null;
         syncChromiumSeed();
         updateFpPreview();
@@ -2654,8 +3382,10 @@
 
       if (modalPreviewCore === 'chromium') {
         const cores = modalFpData?.navigator?.hardwareConcurrency;
+        const rawMem = Number(modalFpData?.navigator?.deviceMemory);
+        const clampedMem = rawMem === 4 || rawMem === 8 ? rawMem : (rawMem > 8 ? 8 : null);
         document.getElementById('prevCores').textContent = cores ? `${cores} 核心` : '自动随机';
-        document.getElementById('prevMemory').textContent = '由内核决定';
+        document.getElementById('prevMemory').textContent = clampedMem ? `${clampedMem} GB (规范值)` : '4 / 8 GB (自动)';
         document.getElementById('prevRes').textContent = '由内核决定';
         document.getElementById('prevGpu').textContent = '由内核决定';
       } else if (modalFpData) {
@@ -2675,7 +3405,7 @@
       try {
         const lang = document.getElementById('formLang').value;
         const tz = document.getElementById('formTimezone').value || 'America/New_York';
-        modalFpData = await ipcRenderer.invoke('get-random-fp', { language: lang, timezone: tz, previousFp: modalFpData });
+        modalFpData = await ipcRenderer.invoke('get-random-fp', { language: lang, timezone: tz, previousFp: modalFpData, browserCore: modalPreviewCore });
         syncChromiumSeed();
         updateFpPreview();
         showToast('已随机生成新指纹');
@@ -2686,6 +3416,13 @@
     });
 
     // 自定义 UA 预设选择联动
+    function refreshCustomUaWarning() {
+      const warn = document.getElementById('customUaChromiumWarn');
+      if (!warn) return;
+      const val = document.getElementById('formCustomUa').value.trim();
+      warn.hidden = !(modalPreviewCore === 'chromium' && Boolean(val));
+    }
+
     document.getElementById('formUaPreset').addEventListener('change', () => {
       const selected = document.getElementById('formUaPreset').value;
       if (selected && selected !== 'custom') {
@@ -2693,6 +3430,7 @@
       } else if (selected === '') {
         document.getElementById('formCustomUa').value = '';
       }
+      refreshCustomUaWarning();
     });
 
     document.getElementById('formCustomUa').addEventListener('input', () => {
@@ -2711,6 +3449,7 @@
         }
         if (!found) formUaPreset.value = 'custom';
       }
+      refreshCustomUaWarning();
     });
 
     document.getElementById('formTimezone').addEventListener('change', () => {
@@ -2742,10 +3481,33 @@
     document.getElementById('btnProxyAutoParse').addEventListener('click', doAutoParseProxy);
     document.getElementById('formProxyQuickPaste').addEventListener('change', doAutoParseProxy);
 
+    const proxyQuickPaste = document.getElementById('formProxyQuickPaste');
+    for (const fieldId of ['formProxyType', 'formProxyHost', 'formProxyPort', 'formProxyUser', 'formProxyPass']) {
+      const field = document.getElementById(fieldId);
+      field.addEventListener(field.tagName === 'SELECT' ? 'change' : 'input', () => {
+        proxyQuickPaste.value = '';
+      });
+    }
+
     // 动态代理池事件联动与文件选择
     document.getElementById('formRotatingEnabled').addEventListener('change', () => {
-      const isRot = document.getElementById('formRotatingEnabled').checked;
+      const chk = document.getElementById('formRotatingEnabled');
+      const isRot = chk.checked;
       document.getElementById('rotatingProxyPanel').style.display = isRot ? 'flex' : 'none';
+      if (modalPreviewCore === 'chromium' && !isRot) {
+        chk.disabled = true;
+        document.getElementById('rotatingProxyCard')?.classList.add('section-disabled-hint');
+      }
+    });
+
+    document.getElementById('formBlockDialogs').addEventListener('change', () => {
+      const chk = document.getElementById('formBlockDialogs');
+      if (modalPreviewCore === 'chromium' && !chk.checked) {
+        chk.disabled = true;
+        document.getElementById('blockDialogsCard')?.classList.add('section-disabled-hint');
+        const warn = document.getElementById('blockDialogsChromiumWarn');
+        if (warn) warn.hidden = true;
+      }
     });
 
     document.getElementById('btnSelectRotatingFile').addEventListener('click', async () => {
@@ -2941,7 +3703,7 @@
             alert('Chromium 种子必须是 0 到 4294967295 的整数。');
             return;
           }
-          if (!modalFpData) modalFpData = await ipcRenderer.invoke('get-random-fp', { language: data.language, timezone: tzVal });
+          if (!modalFpData) modalFpData = await ipcRenderer.invoke('get-random-fp', { language: data.language, timezone: tzVal, browserCore: modalPreviewCore });
           if (nextSeed !== chromiumSeed(modalFpData)) modalFpData = { ...modalFpData, chromiumSeed: nextSeed };
         }
         if (modalFpData) {
@@ -2962,17 +3724,25 @@
       }
     });
 
-    // 填入测试插件快捷按钮
-    document.getElementById('btnFillTestExtension').addEventListener('click', () => {
-      const current = document.getElementById('formExtensions').value.trim();
-      const testPath = 'chrome';
-      if (!current) {
-        document.getElementById('formExtensions').value = testPath;
-      } else if (!current.includes(testPath)) {
-        document.getElementById('formExtensions').value = current + ';' + testPath;
-      }
-      showToast('已填入测试插件路径 (chrome)');
-    });
+      // 选择扩展插件目录按钮
+    const btnSelectExtensionDir = document.getElementById('btnSelectExtensionDir');
+    if (btnSelectExtensionDir) {
+      btnSelectExtensionDir.addEventListener('click', async () => {
+        try {
+          const res = await ipcRenderer.invoke('select-extension-dir');
+          if (!res || !res.success || !res.dirPath) return;
+          const field = document.getElementById('formExtensions');
+          const existing = field.value.split(/[;\r\n]+/).map(s => s.trim()).filter(Boolean);
+          if (!existing.includes(res.dirPath)) {
+            existing.push(res.dirPath);
+            field.value = existing.join(';');
+          }
+          showToast(res.hasManifest ? `已添加扩展目录：${res.dirPath}` : '已添加目录（提示：未检测到 manifest.json，请确认是否为解压后的扩展根目录）');
+        } catch (err) {
+          alert('选择扩展目录失败: ' + err.message);
+        }
+      });
+    }
 
     // ==========================================
     // 分组管理与分类逻辑
@@ -3008,9 +3778,9 @@
     const groupManagerList = document.getElementById('groupManagerList');
 
     function renderGroupManagerList() {
-      groupManagerList.innerHTML = '';
+      const frag = document.createDocumentFragment();
       allGroups.forEach(g => {
-        const count = allEnvironments.filter(e => (e.group || '默认分组') === g).length;
+        const count = groupCountsMap.get(g) || 0;
         const item = document.createElement('div');
         item.style.cssText = 'display: flex; justify-content: space-between; align-items: center; padding: 9px 12px; background: var(--bg-sub); border: 1px solid var(--border); border-radius: 6px;';
 
@@ -3088,8 +3858,9 @@
         }
 
         item.appendChild(actions);
-        groupManagerList.appendChild(item);
+        frag.appendChild(item);
       });
+      groupManagerList.replaceChildren(frag);
     }
 
     async function handleAddGroup() {
@@ -3219,14 +3990,22 @@
     }
 
     const themeSelect = document.getElementById('themeSelect');
+    const themeColorIndicator = document.getElementById('themeColorIndicator');
+    function updateThemeColorDot(themeKey) {
+      if (!themeColorIndicator) return;
+      const found = THEME_OPTIONS.find(t => t.key === themeKey);
+      themeColorIndicator.style.background = found ? found.color : '#1e293b';
+    }
     let currentManagerTheme = normalizeThemeName(localStorage.getItem('dt_manager_theme'));
     document.documentElement.setAttribute('data-theme', currentManagerTheme);
     themeSelect.value = currentManagerTheme;
+    updateThemeColorDot(currentManagerTheme);
 
     themeSelect.addEventListener('change', async () => {
       const selected = themeSelect.value;
       currentManagerTheme = selected;
       document.documentElement.setAttribute('data-theme', selected);
+      updateThemeColorDot(selected);
       localStorage.setItem('dt_manager_theme', selected);
       // 同步更新管理器默认配置
       try {
@@ -3241,6 +4020,8 @@
     const btnThemeModalCancel = document.getElementById('btnThemeModalCancel');
     const btnThemeModalSave = document.getElementById('btnThemeModalSave');
     const btnThemeSettings = document.getElementById('btnThemeSettings');
+    const btnBackupRestore = document.getElementById('btnBackupRestore');
+    const chkConfirmRandomFingerprint = document.getElementById('chkConfirmRandomFingerprint');
     const managerThemePalette = document.getElementById('managerThemePalette');
     const browserThemePalette = document.getElementById('browserThemePalette');
 
@@ -3276,6 +4057,7 @@
           pendingManagerTheme = key;
           document.documentElement.setAttribute('data-theme', key);
           themeSelect.value = key;
+          updateThemeColorDot(key);
           renderThemePalettes();
         }));
       });
@@ -3291,6 +4073,7 @@
           pendingManagerTheme = key;
           document.documentElement.setAttribute('data-theme', key);
           themeSelect.value = key;
+          updateThemeColorDot(key);
           renderThemePalettes();
         }));
       });
@@ -3306,6 +4089,7 @@
           pendingManagerTheme = key;
           document.documentElement.setAttribute('data-theme', key);
           themeSelect.value = key;
+          updateThemeColorDot(key);
           renderThemePalettes();
         }));
       });
@@ -3422,49 +4206,31 @@
       }
     });
 
-    async function openThemeModal() {
-      try {
-        const settings = await ipcRenderer.invoke('get-settings');
-        cloudAddress.value = settings.cloudSync?.address || '';
-        cloudKey.value = settings.cloudSync?.key || '';
-        resetCloudSelection();
-        pendingManagerTheme = normalizeThemeName(settings.managerTheme || currentManagerTheme);
-        pendingBrowserTheme = normalizeThemeName(settings.browserTheme || 'blue');
-      } catch {
-        pendingManagerTheme = currentManagerTheme;
-        pendingBrowserTheme = 'blue';
-      }
-      renderThemePalettes();
-      await refreshSystemStatus();
-      await loadFontsList();
-      cloudStatus.textContent = '';
-      try {
-        await refreshCloudLocalEnvironments();
-        await refreshCloudBackups();
-      } catch (error) { cloudStatus.textContent = error.message; }
-      themeModal.classList.add('show');
-    }
-
-    function closeThemeModal() {
-      themeModal.classList.remove('show');
-      // 还原当前管理器生效主题
-      document.documentElement.setAttribute('data-theme', currentManagerTheme);
-      themeSelect.value = currentManagerTheme;
-    }
-
-    btnThemeSettings.addEventListener('click', openThemeModal);
-    themeModalClose.addEventListener('click', closeThemeModal);
-    btnThemeModalCancel.addEventListener('click', closeThemeModal);
-
+    const cloudSyncModal = document.getElementById('cloudSyncModal');
+    const cloudSyncModalClose = document.getElementById('cloudSyncModalClose');
+    const btnCloudModalClose = document.getElementById('btnCloudModalClose');
+    const btnOpenCloudFromSettings = document.getElementById('btnOpenCloudFromSettings');
     const cloudAddress = document.getElementById('cloudServerAddress');
     const cloudKey = document.getElementById('cloudSyncKey');
+    const cloudConnBadge = document.getElementById('cloudConnBadge');
+    const btnCloudSaveConn = document.getElementById('btnCloudSaveConn');
+    const btnCloudTestConn = document.getElementById('btnCloudTestConn');
     const cloudSnapshots = document.getElementById('cloudSnapshots');
     const cloudSummary = document.getElementById('cloudSnapshotSelection');
     const cloudSnapshotList = document.getElementById('cloudSnapshotList');
     const cloudSyncPreview = document.getElementById('cloudSyncPreview');
+    const cloudBatchDetailWrap = document.getElementById('cloudBatchDetailWrap');
+    const cloudBatchMemberSelect = document.getElementById('cloudBatchMemberSelect');
+    const btnCloudDownloadSingleFromBatch = document.getElementById('btnCloudDownloadSingleFromBatch');
+    const btnCloudRefresh = document.getElementById('btnCloudRefresh');
+    const btnCloudDelete = document.getElementById('btnCloudDelete');
     const cloudBackups = document.getElementById('cloudBackups');
     const cloudStatus = document.getElementById('cloudSyncStatus');
     const cloudUploadMode = document.getElementById('cloudUploadMode');
+    const cloudUploadGroupWrap = document.getElementById('cloudUploadGroupWrap');
+    const cloudLocalSearchWrap = document.getElementById('cloudLocalSearchWrap');
+    const cloudLocalSearch = document.getElementById('cloudLocalSearch');
+    const cloudSelectedBadge = document.getElementById('cloudSelectedBadge');
     const cloudGroup = document.getElementById('cloudUploadGroup');
     const cloudSelectAll = document.getElementById('cloudSelectAll');
     const cloudLocalList = document.getElementById('cloudLocalEnvironments');
@@ -3475,15 +4241,110 @@
     const cloudExportFile = document.getElementById('btnCloudExportFile');
     const cloudOpenFile = document.getElementById('btnCloudOpenFile');
     const cloudRestoreFile = document.getElementById('btnCloudRestoreFile');
+    const cloudRestoreFileAll = document.getElementById('btnCloudRestoreFileAll');
     const cloudFileEnvironments = document.getElementById('cloudFileEnvironments');
     let cloudWorking = false;
     let cloudListing = false;
     let cloudListGeneration = 0;
     let cloudLocal = [];
+    let cloudFilteredLocal = [];
     let cloudSelected = null;
+    let cloudOpenedFileCount = 0;
+    const cloudSelectedIdSet = new Set();
+    const cloudUploadPanel = document.getElementById('cloudUploadPanel');
+    const CLOUD_ROW_HEIGHT = 26;
+    const CLOUD_OVERSCAN = 6;
+    let cloudVirtualTop = null;
+    let cloudVirtualBottom = null;
+    let cloudRenderedStart = -1;
+    let cloudRenderedEnd = -1;
+    let cloudScrollFrame = 0;
+
+    function clearCloudLocalListDom() {
+      cloudLocalList.replaceChildren();
+      cloudVirtualTop = null;
+      cloudVirtualBottom = null;
+      cloudRenderedStart = -1;
+      cloudRenderedEnd = -1;
+    }
+
+    async function openThemeModal() {
+      try {
+        const settings = await ipcRenderer.invoke('get-settings');
+        chkConfirmRandomFingerprint.checked = settings.confirmRandomFingerprint !== false;
+        pendingManagerTheme = normalizeThemeName(settings.managerTheme || currentManagerTheme);
+        pendingBrowserTheme = normalizeThemeName(settings.browserTheme || 'blue');
+      } catch {
+        chkConfirmRandomFingerprint.checked = true;
+        pendingManagerTheme = currentManagerTheme;
+        pendingBrowserTheme = 'blue';
+      }
+      renderThemePalettes();
+      await refreshSystemStatus();
+      await loadFontsList();
+      themeModal.classList.add('show');
+    }
+
+    function closeThemeModal() {
+      themeModal.classList.remove('show');
+      clearCloudLocalListDom();
+      // 还原当前管理器生效主题
+      document.documentElement.setAttribute('data-theme', currentManagerTheme);
+      themeSelect.value = currentManagerTheme;
+      updateThemeColorDot(currentManagerTheme);
+    }
+
+    async function openCloudModal() {
+      try {
+        const settings = await ipcRenderer.invoke('get-settings');
+        cloudAddress.value = settings.cloudSync?.address || '';
+        cloudKey.value = settings.cloudSync?.key || '';
+      } catch (_) {}
+      if (cloudLocalSearch) cloudLocalSearch.value = '';
+      if (cloudConnBadge) {
+        cloudConnBadge.textContent = (cloudAddress.value.trim() && cloudKey.value.trim()) ? '已配置' : '未配置';
+        cloudConnBadge.style.color = 'var(--text-muted)';
+      }
+      resetCloudSelection();
+      cloudStatus.textContent = '';
+      try {
+        await refreshCloudLocalEnvironments();
+        await refreshCloudBackups();
+      } catch (error) { cloudStatus.textContent = error.message; }
+      cloudSyncModal.classList.add('show');
+      if (cloudUploadPanel) {
+        cloudUploadPanel.open = true;
+        renderCloudLocalRows(true);
+      }
+      if (cloudAddress.value.trim() && cloudKey.value.trim()) {
+        cloudSnapshots.open = true;
+      }
+    }
+
+    function closeCloudModal() {
+      if (cloudWorking) {
+        showToast('同步任务正在进行中，请等待完成。');
+        return;
+      }
+      cloudSyncModal.classList.remove('show');
+      clearCloudLocalListDom();
+    }
+
+    btnThemeSettings.addEventListener('click', () => openThemeModal());
+    btnBackupRestore.addEventListener('click', () => openCloudModal());
+    themeModalClose.addEventListener('click', closeThemeModal);
+    btnThemeModalCancel.addEventListener('click', closeThemeModal);
+    if (cloudSyncModalClose) cloudSyncModalClose.addEventListener('click', closeCloudModal);
+    if (btnCloudModalClose) btnCloudModalClose.addEventListener('click', closeCloudModal);
+    if (btnOpenCloudFromSettings) {
+      btnOpenCloudFromSettings.addEventListener('click', () => {
+        closeThemeModal();
+        openCloudModal();
+      });
+    }
 
     function cloudSelectedIds() {
-      return Array.from(cloudLocalList.querySelectorAll('input:checked'), input => input.value);
+      return Array.from(cloudSelectedIdSet);
     }
 
     function cloudEnvironmentLabel(env) {
@@ -3491,19 +4352,54 @@
         (env.browserCore === 'chromium' ? 'Chromium' : 'Electron');
     }
 
+    function updateCloudFilteredLocal() {
+      const kw = (cloudLocalSearch ? cloudLocalSearch.value : '').trim().toLowerCase();
+      if (!kw) {
+        cloudFilteredLocal = cloudLocal;
+      } else {
+        cloudFilteredLocal = cloudLocal.filter(env =>
+          String(env.name || '').toLowerCase().includes(kw) ||
+          String(env.group || '默认分组').toLowerCase().includes(kw)
+        );
+      }
+    }
+
     function syncCloudButtons() {
-      const count = cloudSelectedIds().length;
+      const totalSelected = cloudSelectedIdSet.size;
       const grouped = cloudUploadMode.value === 'group';
+      if (cloudUploadGroupWrap) cloudUploadGroupWrap.hidden = !grouped;
+      if (cloudLocalSearchWrap) cloudLocalSearchWrap.hidden = grouped;
       cloudGroup.hidden = !grouped;
       document.getElementById('cloudUploadSelection').hidden = grouped;
-      cloudSelectAll.checked = count > 0 && count === cloudLocal.length;
-      cloudSelectAll.indeterminate = count > 0 && count < cloudLocal.length;
-      cloudSelectAll.disabled = cloudWorking || !cloudLocal.length;
-      cloudUpload.disabled = cloudWorking || (grouped ? cloudGroup.selectedIndex < 0 : !count);
+      let visibleSelected = 0;
+      for (let i = 0; i < cloudFilteredLocal.length; i++) {
+        if (cloudSelectedIdSet.has(cloudFilteredLocal[i].id)) visibleSelected++;
+      }
+      cloudSelectAll.checked = cloudFilteredLocal.length > 0 && visibleSelected === cloudFilteredLocal.length;
+      cloudSelectAll.indeterminate = visibleSelected > 0 && visibleSelected < cloudFilteredLocal.length;
+      cloudSelectAll.disabled = cloudWorking || !cloudFilteredLocal.length;
+      if (cloudSelectedBadge) {
+        cloudSelectedBadge.textContent = `已选 ${totalSelected} / ${cloudLocal.length} 个环境`;
+      }
+      cloudUpload.disabled = cloudWorking || (grouped ? cloudGroup.selectedIndex < 0 : !totalSelected);
       cloudOpenBackups.disabled = cloudExportFile.disabled = cloudOpenFile.disabled = cloudWorking;
+      if (btnCloudSaveConn) btnCloudSaveConn.disabled = cloudWorking;
+      if (btnCloudTestConn) btnCloudTestConn.disabled = cloudWorking;
+      if (btnCloudRefresh) btnCloudRefresh.disabled = cloudWorking || cloudListing;
       cloudDownload.disabled = cloudWorking || cloudListing || !cloudSelected;
+      if (btnCloudDelete) btnCloudDelete.disabled = cloudWorking || cloudListing || !cloudSelected;
+      if (btnCloudDownloadSingleFromBatch) {
+        btnCloudDownloadSingleFromBatch.disabled = cloudWorking || cloudListing || !cloudBatchMemberSelect?.value;
+      }
+      cloudDownload.textContent = cloudSelected?.snapshot.scope === 'batch'
+        ? `恢复整批备份（${cloudSelected.items?.length || cloudSelected.snapshot.environmentCount} 个环境）`
+        : '恢复所选备份';
       cloudRestore.disabled = cloudWorking || !cloudBackups.value;
       cloudRestoreFile.disabled = cloudWorking || !cloudFileEnvironments.value;
+      if (cloudRestoreFileAll) {
+        cloudRestoreFileAll.disabled = cloudWorking || cloudOpenedFileCount < 1;
+        cloudRestoreFileAll.textContent = cloudOpenedFileCount > 0 ? `恢复全部环境 (${cloudOpenedFileCount})` : '恢复全部环境';
+      }
       cloudAddress.disabled = cloudKey.disabled = cloudWorking;
       btnThemeModalSave.disabled = cloudWorking;
     }
@@ -3518,49 +4414,168 @@
 
     function showCloudSelection(item) {
       cloudSelected = item;
-      cloudSummary.textContent = item ? cloudEnvironmentLabel(item) : '选择云端环境';
-      cloudSyncPreview.textContent = item ? new Date(item.snapshot.createdAt).toLocaleString() + ' · ' +
-        (cloudLocal.some(env => env.name === item.name) ? '将覆盖本机同名环境' : '将新增环境') : '';
+      const environments = item ? (item.items || [item]) : [];
+      const existingNames = new Set(cloudLocal.map(env => env.name));
+      const replaced = environments.filter(env => existingNames.has(env.name)).length;
+      const added = environments.length - replaced;
+      cloudSummary.textContent = !item ? '选择云端备份' : item.snapshot.scope === 'batch'
+        ? `批量备份 · ${environments.length} 个环境 · ${environments[0]?.name || ''} 等`
+        : cloudEnvironmentLabel(item);
+      const sizeMb = item?.snapshot?.size ? ` · ${(item.snapshot.size / (1024 * 1024)).toFixed(2)} MB` : '';
+      cloudSyncPreview.textContent = item ? new Date(item.snapshot.createdAt).toLocaleString() + sizeMb + ' · ' +
+        (item.snapshot.scope === 'batch'
+          ? `恢复将新增 ${added} 个、覆盖 ${replaced} 个同名环境`
+          : (replaced ? '将覆盖本机同名环境' : '将新增环境')) : '';
+      if (cloudBatchDetailWrap && cloudBatchMemberSelect) {
+        if (item && item.snapshot.scope === 'batch' && environments.length > 0) {
+          cloudBatchMemberSelect.replaceChildren(...environments.map(env => new Option(cloudEnvironmentLabel(env), env.id)));
+          cloudBatchDetailWrap.hidden = false;
+          cloudBatchDetailWrap.style.display = 'flex';
+        } else {
+          cloudBatchMemberSelect.replaceChildren();
+          cloudBatchDetailWrap.hidden = true;
+          cloudBatchDetailWrap.style.display = 'none';
+        }
+      }
       syncCloudButtons();
     }
 
-    async function refreshCloudLocalEnvironments() {
-      const old = new Set(cloudSelectedIds());
-      const previousGroup = cloudGroup.value;
-      cloudLocal = await ipcRenderer.invoke('cloud-local-environments');
-      cloudLocalList.replaceChildren(...cloudLocal.map(env => {
+    function renderCloudLocalRows(force = false) {
+      if (!cloudUploadPanel || !cloudUploadPanel.open || cloudUploadMode.value === 'group') return;
+      const list = cloudFilteredLocal;
+      if (list.length === 0) {
+        cloudLocalList.innerHTML = `<div style="font-size:12px; color:var(--text-muted); text-align:center; padding:18px 8px;">${cloudLocal.length ? '没有匹配的本地环境' : '暂无本地环境'}</div>`;
+        cloudRenderedStart = 0;
+        cloudRenderedEnd = 0;
+        return;
+      }
+      const viewHeight = cloudLocalList.clientHeight || 150;
+      const visibleCount = Math.max(1, Math.ceil(viewHeight / CLOUD_ROW_HEIGHT));
+      const rawStart = Math.floor(Math.max(0, cloudLocalList.scrollTop) / CLOUD_ROW_HEIGHT);
+      const start = Math.max(0, rawStart - CLOUD_OVERSCAN);
+      const end = Math.min(list.length, start + visibleCount + CLOUD_OVERSCAN * 2);
+      if (!force && start === cloudRenderedStart && end === cloudRenderedEnd) return;
+
+      cloudVirtualTop = document.createElement('div');
+      cloudVirtualTop.style.height = `${start * CLOUD_ROW_HEIGHT}px`;
+      cloudVirtualBottom = document.createElement('div');
+      cloudVirtualBottom.style.height = `${Math.max(0, list.length - end) * CLOUD_ROW_HEIGHT}px`;
+
+      const frag = document.createDocumentFragment();
+      frag.appendChild(cloudVirtualTop);
+      for (let i = start; i < end; i++) {
+        const env = list[i];
         const label = document.createElement('label');
-        label.style.cssText = 'display:flex; align-items:center; gap:6px; min-height:26px;';
+        label.style.cssText = 'display:flex; align-items:center; gap:6px; height:26px; font-size:12px; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;';
         const input = document.createElement('input');
         input.type = 'checkbox';
         input.value = env.id;
-        input.checked = old.has(env.id);
+        input.checked = cloudSelectedIdSet.has(env.id);
         label.append(input, cloudEnvironmentLabel(env));
-        return label;
-      }));
-      cloudGroup.replaceChildren(...Array.from(new Set(cloudLocal.map(env => env.group)), group =>
-        new Option(group || '默认分组', group)));
-      if (Array.from(cloudGroup.options).some(option => option.value === previousGroup)) cloudGroup.value = previousGroup;
+        frag.appendChild(label);
+      }
+      frag.appendChild(cloudVirtualBottom);
+      cloudLocalList.replaceChildren(frag);
+      cloudRenderedStart = start;
+      cloudRenderedEnd = end;
+    }
+
+    cloudLocalList.addEventListener('scroll', () => {
+      if (cloudScrollFrame) return;
+      cloudScrollFrame = requestAnimationFrame(() => {
+        cloudScrollFrame = 0;
+        renderCloudLocalRows(false);
+      });
+    }, { passive: true });
+
+    if (cloudUploadPanel) {
+      cloudUploadPanel.addEventListener('toggle', () => {
+        if (cloudUploadPanel.open) renderCloudLocalRows(true);
+        else clearCloudLocalListDom();
+      });
+    }
+
+    if (cloudLocalSearch) {
+      cloudLocalSearch.addEventListener('input', () => {
+        updateCloudFilteredLocal();
+        cloudLocalList.scrollTop = 0;
+        renderCloudLocalRows(true);
+        syncCloudButtons();
+      });
+    }
+
+    async function refreshCloudLocalEnvironments() {
+      const previousGroup = cloudGroup.value;
+      cloudLocal = await ipcRenderer.invoke('cloud-local-environments');
+      const validIds = new Set(cloudLocal.map(env => env.id));
+      for (const id of cloudSelectedIdSet) {
+        if (!validIds.has(id)) cloudSelectedIdSet.delete(id);
+      }
+      // 合并 '' 与 '默认分组'，避免下拉框出现两个重名的“默认分组”
+      const groupCounts = new Map();
+      for (const env of cloudLocal) {
+        const g = (env.group || '').trim() || '默认分组';
+        groupCounts.set(g, (groupCounts.get(g) || 0) + 1);
+      }
+      const uniqueGroups = Array.from(groupCounts.keys());
+      cloudGroup.replaceChildren(...uniqueGroups.map(group => new Option(`${group} (${groupCounts.get(group)} 个环境)`, group)));
+      if (uniqueGroups.includes(previousGroup)) cloudGroup.value = previousGroup;
+      updateCloudFilteredLocal();
+      if (cloudUploadPanel && cloudUploadPanel.open) {
+        renderCloudLocalRows(true);
+      } else {
+        clearCloudLocalListDom();
+      }
       showCloudSelection(cloudSelected);
     }
 
     async function refreshCloudSnapshots() {
       const generation = ++cloudListGeneration;
+      if (!cloudAddress.value.trim() || !cloudKey.value.trim()) {
+        showCloudSelection(null);
+        cloudSnapshotList.textContent = '请先填写服务端地址和同步密钥。';
+        syncCloudButtons();
+        return;
+      }
       cloudListing = true;
       cloudSnapshotList.textContent = '正在刷新云端列表…';
       syncCloudButtons();
       try {
         const { environments, unreadableBackups } = await ipcRenderer.invoke('cloud-list', cloudConnection());
         if (generation !== cloudListGeneration) return;
-        const selected = cloudSelected && environments.find(item =>
-          item.id === cloudSelected.id && item.snapshot.revision === cloudSelected.snapshot.revision);
+        if (cloudConnBadge) {
+          cloudConnBadge.textContent = '已连接';
+          cloudConnBadge.style.color = '#10b981';
+        }
+        const batches = new Map();
+        const snapshots = [];
+        for (const item of environments) {
+          if (item.snapshot.scope === 'batch') {
+            let batch = batches.get(item.snapshot.revision);
+            if (!batch) {
+              batch = { ...item, items: [] };
+              batches.set(item.snapshot.revision, batch);
+              snapshots.push(batch);
+            }
+            batch.items.push(item);
+          } else {
+            snapshots.push({ ...item, items: [item] });
+          }
+        }
+        snapshots.sort((a, b) => Date.parse(b.snapshot.createdAt) - Date.parse(a.snapshot.createdAt));
+        for (const batch of batches.values()) batch.environmentCount = batch.items.length;
+        const selected = cloudSelected && snapshots.find(item =>
+          item.snapshot.revision === cloudSelected.snapshot.revision &&
+          (item.snapshot.scope === 'batch' || item.id === cloudSelected.id));
         showCloudSelection(selected || null);
-        cloudSnapshotList.replaceChildren(...environments.map(item => {
+        cloudSnapshotList.replaceChildren(...snapshots.map(item => {
           const button = document.createElement('button');
           button.className = 'btn btn-secondary';
           button.type = 'button';
-          button.style.cssText = 'white-space:normal; text-align:left; justify-content:flex-start;';
-          button.textContent = cloudEnvironmentLabel(item) + ' · ' + new Date(item.snapshot.createdAt).toLocaleString();
+          button.style.cssText = 'white-space:normal; height:auto; padding:7px 10px; text-align:left; justify-content:flex-start; line-height:1.4;';
+          button.textContent = (item.snapshot.scope === 'batch'
+            ? `批量备份 · ${item.items.length} 个环境 · ${item.items.slice(0, 3).map(x => x.name).join('、')}${item.items.length > 3 ? ' 等' : ''}`
+            : cloudEnvironmentLabel(item)) + ' · ' + new Date(item.snapshot.createdAt).toLocaleString();
           button.addEventListener('click', () => {
             showCloudSelection(item);
             cloudSnapshots.open = false;
@@ -3571,11 +4586,17 @@
         if (!environments.length) cloudSnapshotList.textContent = '云端暂无环境备份。';
         if (unreadableBackups) {
           const status = document.createElement('div');
+          status.style.fontSize = '11px';
+          status.style.color = 'var(--text-muted)';
           status.textContent = '有 ' + unreadableBackups + ' 份旧备份无法读取。';
           cloudSnapshotList.append(status);
         }
       } catch (error) {
         if (generation !== cloudListGeneration) return;
+        if (cloudConnBadge) {
+          cloudConnBadge.textContent = '连接异常';
+          cloudConnBadge.style.color = '#ef4444';
+        }
         showCloudSelection(null);
         cloudSnapshotList.textContent = error.message;
       } finally {
@@ -3622,53 +4643,145 @@
     cloudSnapshots.addEventListener('toggle', () => {
       if (cloudSnapshots.open) void refreshCloudSnapshots();
     });
-    cloudUploadMode.addEventListener('change', syncCloudButtons);
-    cloudLocalList.addEventListener('change', syncCloudButtons);
+    if (btnCloudRefresh) {
+      btnCloudRefresh.addEventListener('click', () => {
+        cloudSnapshots.open = true;
+        void refreshCloudSnapshots();
+      });
+    }
+    if (btnCloudSaveConn) {
+      btnCloudSaveConn.addEventListener('click', () => runCloudAction('正在保存连接配置…', async () => {
+        const saved = await saveCloudConnection();
+        cloudAddress.value = saved.address;
+        cloudKey.value = saved.key;
+        if (cloudConnBadge) {
+          cloudConnBadge.textContent = (saved.address && saved.key) ? '已保存' : '未配置';
+          cloudConnBadge.style.color = 'var(--accent)';
+        }
+        return '云同步连接配置已保存。';
+      }));
+    }
+    if (btnCloudTestConn) {
+      btnCloudTestConn.addEventListener('click', () => runCloudAction('正在测试云同步连接…', async () => {
+        const res = await ipcRenderer.invoke('cloud-test-connection', cloudConnection());
+        cloudAddress.value = res.connection.address;
+        cloudKey.value = res.connection.key;
+        if (cloudConnBadge) {
+          cloudConnBadge.textContent = `已连接 (${res.count} 条记录)`;
+          cloudConnBadge.style.color = '#10b981';
+        }
+        cloudSnapshots.open = true;
+        void refreshCloudSnapshots();
+        return `连接成功并已保存！云端当前共有 ${res.count} 条环境快照记录（单包上限 ${(res.maxBytes / (1024 * 1024 * 1024)).toFixed(1)} GB）。`;
+      }));
+    }
+    cloudUploadMode.addEventListener('change', () => {
+      syncCloudButtons();
+      if (cloudUploadMode.value !== 'group') renderCloudLocalRows(true);
+    });
+    cloudLocalList.addEventListener('change', (e) => {
+      const input = e.target;
+      if (input && input.type === 'checkbox') {
+        if (input.checked) cloudSelectedIdSet.add(input.value);
+        else cloudSelectedIdSet.delete(input.value);
+      }
+      syncCloudButtons();
+    });
     cloudGroup.addEventListener('change', syncCloudButtons);
     cloudSelectAll.addEventListener('change', () => {
+      for (let i = 0; i < cloudFilteredLocal.length; i++) {
+        if (cloudSelectAll.checked) cloudSelectedIdSet.add(cloudFilteredLocal[i].id);
+        else cloudSelectedIdSet.delete(cloudFilteredLocal[i].id);
+      }
       for (const checkbox of cloudLocalList.querySelectorAll('input')) checkbox.checked = cloudSelectAll.checked;
       syncCloudButtons();
     });
     cloudBackups.addEventListener('change', syncCloudButtons);
     cloudFileEnvironments.addEventListener('change', syncCloudButtons);
+    if (cloudBatchMemberSelect) cloudBatchMemberSelect.addEventListener('change', syncCloudButtons);
     cloudUpload.addEventListener('click', () => runCloudAction('正在准备同步包，资料较多时请稍候…', async () => {
       const selection = cloudUploadMode.value === 'group' ? { group: cloudGroup.value } : { ids: cloudSelectedIds() };
       const result = await ipcRenderer.invoke('cloud-upload', { connection: cloudConnection(), selection });
       if (cloudSnapshots.open) void refreshCloudSnapshots();
-      return '已上传 ' + result.uploaded.length + ' 个环境。';
+      return '已将 ' + result.environmentCount + ' 个环境打包上传为一个云端备份（连接已自动保存）。';
     }));
     function cloudMergeMessage(result) {
       if (!result) return '已取消。';
+      if (Array.isArray(result.restored)) {
+        return `整批恢复完成：新增 ${result.addedCount} 个，覆盖 ${result.replacedCount} 个。` +
+          (result.adjustedPorts.length ? `已调整 ${result.adjustedPorts.length} 个调试端口。` : '') +
+          (result.missingPaths ? `有 ${result.missingPaths} 个扩展或代理文件路径需要在本机重新选择。` : '');
+      }
       return (result.replaced ? '已覆盖' : '已新增') + '环境「' + result.name + '」。' +
         (result.adjustedPort ? '调试端口已调整为 ' + result.adjustedPort + '。' : '') +
         (result.missingPaths ? '有 ' + result.missingPaths + ' 个扩展或代理文件路径需要在本机重新选择。' : '');
     }
-    cloudDownload.addEventListener('click', () => runCloudAction('正在下载所选环境…', async () => {
-      const item = { id: cloudSelected.id, revision: cloudSelected.snapshot.revision };
-      const result = await ipcRenderer.invoke('cloud-download', { connection: cloudConnection(), item });
+    cloudDownload.addEventListener('click', () => runCloudAction('正在下载并恢复所选备份…', async () => {
+      const result = cloudSelected.snapshot.scope === 'batch'
+        ? await ipcRenderer.invoke('cloud-restore-snapshot', { connection: cloudConnection(), revision: cloudSelected.snapshot.revision })
+        : await ipcRenderer.invoke('cloud-download', {
+          connection: cloudConnection(), item: { id: cloudSelected.id, revision: cloudSelected.snapshot.revision },
+        });
       if (result) await refreshCloudLocalEnvironments();
       return cloudMergeMessage(result);
     }));
+    if (btnCloudDownloadSingleFromBatch) {
+      btnCloudDownloadSingleFromBatch.addEventListener('click', () => runCloudAction('正在从批量备份中恢复单个环境…', async () => {
+        if (!cloudSelected || !cloudBatchMemberSelect?.value) return '请先选择要恢复的环境。';
+        const result = await ipcRenderer.invoke('cloud-download', {
+          connection: cloudConnection(),
+          item: { id: cloudBatchMemberSelect.value, revision: cloudSelected.snapshot.revision },
+        });
+        if (result) await refreshCloudLocalEnvironments();
+        return cloudMergeMessage(result);
+      }));
+    }
+    if (btnCloudDelete) {
+      btnCloudDelete.addEventListener('click', () => runCloudAction('正在删除所选云端备份…', async () => {
+        if (!cloudSelected) return '请先选择要删除的云端备份。';
+        const result = await ipcRenderer.invoke('cloud-delete-snapshot', {
+          connection: cloudConnection(),
+          revision: cloudSelected.snapshot.revision,
+          label: cloudSummary.textContent,
+        });
+        if (!result) return '已取消删除。';
+        showCloudSelection(null);
+        cloudSnapshots.open = true;
+        void refreshCloudSnapshots();
+        return '已成功删除该云端备份。';
+      }));
+    }
     cloudExportFile.addEventListener('click', () => runCloudAction('正在导出本地备份…', async () => {
       const result = await ipcRenderer.invoke('cloud-export-file');
-      return result ? '已导出 ' + result.count + ' 个环境。' : '已取消导出。';
+      return result ? '已导出 ' + result.count + ' 个环境到本地文件。' : '已取消导出。';
     }));
     cloudOpenFile.addEventListener('click', () => runCloudAction('请选择本地备份包…', async () => {
       const panel = document.getElementById('cloudFileSelection');
       panel.hidden = true;
+      panel.style.display = 'none';
+      cloudOpenedFileCount = 0;
       cloudFileEnvironments.replaceChildren();
       const result = await ipcRenderer.invoke('cloud-open-file');
       if (!result) return '已取消选择。';
-      document.getElementById('cloudFileLabel').textContent = result.name;
+      cloudOpenedFileCount = result.environments.length;
+      document.getElementById('cloudFileLabel').textContent = `${result.name}（共 ${cloudOpenedFileCount} 个环境）`;
       cloudFileEnvironments.replaceChildren(...result.environments.map(env => new Option(cloudEnvironmentLabel(env), env.id)));
       panel.hidden = false;
-      return result.environments.length ? '请选择要恢复的环境。' : '此备份包内没有环境。';
+      panel.style.display = 'flex';
+      return cloudOpenedFileCount ? '可选择单个环境恢复，或点击“恢复全部环境”整批导入。' : '此备份包内没有环境。';
     }));
     cloudRestoreFile.addEventListener('click', () => runCloudAction('正在读取并恢复所选环境…', async () => {
       const result = await ipcRenderer.invoke('cloud-restore-file', cloudFileEnvironments.value);
       if (result) await refreshCloudLocalEnvironments();
       return cloudMergeMessage(result);
     }));
+    if (cloudRestoreFileAll) {
+      cloudRestoreFileAll.addEventListener('click', () => runCloudAction('正在整批恢复本地备份包内的全部环境…', async () => {
+        const result = await ipcRenderer.invoke('cloud-restore-file-all');
+        if (result) await refreshCloudLocalEnvironments();
+        return cloudMergeMessage(result);
+      }));
+    }
     cloudRestore.addEventListener('click', () => runCloudAction('正在确认并恢复备份…', async () => {
       const result = await ipcRenderer.invoke('cloud-restore-backup', cloudBackups.value);
       if (result) {
@@ -3690,17 +4803,19 @@
       try {
         btnThemeModalSave.disabled = true;
         btnThemeModalSave.textContent = '保存中…';
-        await saveCloudConnection();
         currentManagerTheme = pendingManagerTheme;
         document.documentElement.setAttribute('data-theme', currentManagerTheme);
         themeSelect.value = currentManagerTheme;
+        updateThemeColorDot(currentManagerTheme);
         localStorage.setItem('dt_manager_theme', currentManagerTheme);
 
-        // 1. 保存配色方案
+        // 1. 保存配色方案与改指纹保护
         await ipcRenderer.invoke('update-settings', {
           managerTheme: pendingManagerTheme,
-          browserTheme: pendingBrowserTheme
+          browserTheme: pendingBrowserTheme,
+          confirmRandomFingerprint: chkConfirmRandomFingerprint.checked
         });
+        confirmRandomFingerprint = chkConfirmRandomFingerprint.checked;
 
         // 2. 保存开机自启
         await ipcRenderer.invoke('set-autostart', {
@@ -3714,6 +4829,7 @@
         }
 
         themeModal.classList.remove('show');
+        clearCloudLocalListDom();
         showToast('系统配置与默认配色已成功保存并生效！');
       } catch (err) {
         alert('保存设置失败: ' + err.message);
@@ -3733,17 +4849,11 @@
     const btnOpenFontsDir = document.getElementById('btnOpenFontsDir');
 
     let currentFontInfo = null;
+    let lastAppliedFontCss = null;
 
     function applyCustomFont(fontInfo) {
       currentFontInfo = fontInfo;
-      let fontStyleEl = document.getElementById('dt-custom-font-style');
-      if (!fontStyleEl) {
-        fontStyleEl = document.createElement('style');
-        fontStyleEl.id = 'dt-custom-font-style';
-        document.head.appendChild(fontStyleEl);
-      }
-      if (fontInfo && fontInfo.type === 'custom' && fontInfo.fileUrl) {
-        fontStyleEl.textContent = `
+      const nextCss = (fontInfo && fontInfo.type === 'custom' && fontInfo.fileUrl) ? `
           @font-face {
             font-family: '${fontInfo.family}';
             src: url('${fontInfo.fileUrl}') format('${fontInfo.format || 'truetype'}');
@@ -3751,13 +4861,22 @@
             font-style: normal;
             font-display: swap;
           }
-          body, input, select, textarea, button, table, div, span, p, a, h1, h2, h3, h4, h5, h6 {
+          body {
             font-family: '${fontInfo.family}', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Microsoft YaHei", "PingFang SC", sans-serif !important;
           }
-        `;
-      } else {
-        fontStyleEl.textContent = '';
+          button, input, select, textarea {
+            font-family: inherit !important;
+          }
+        ` : '';
+      if (nextCss === lastAppliedFontCss) return;
+      lastAppliedFontCss = nextCss;
+      let fontStyleEl = document.getElementById('dt-custom-font-style');
+      if (!fontStyleEl) {
+        fontStyleEl = document.createElement('style');
+        fontStyleEl.id = 'dt-custom-font-style';
+        document.head.appendChild(fontStyleEl);
       }
+      fontStyleEl.textContent = nextCss;
     }
 
     async function loadFontsList() {
@@ -3912,6 +5031,7 @@
           currentManagerTheme = norm;
           document.documentElement.setAttribute('data-theme', norm);
           themeSelect.value = norm;
+          updateThemeColorDot(norm);
         }
       }
     }).catch(() => {});
@@ -3965,7 +5085,7 @@
       // 检查是否有运行中的
       const runningSelected = Array.from(selectedIds).filter(id => Boolean(runningStatus[id]));
       if (runningSelected.length > 0) {
-        const names = runningSelected.map(id => allEnvironments.find(e => e.id === id)?.name || id).join('、');
+        const names = runningSelected.map(id => environmentsById.get(id)?.name || id).join('、');
         alert(`以下所选环境正在运行中，清理缓存前请先停止该环境：\n${names}`);
         return;
       }
@@ -4002,32 +5122,52 @@
     });
 
     document.getElementById('btnStopAll').addEventListener('click', async () => {
+      const runningCount = Object.keys(runningStatus || {}).length;
+      if (runningCount === 0) {
+        showToast('当前没有正在运行的浏览器窗口');
+        return;
+      }
+      if (!confirm(`确定要一键关闭全部 ${runningCount} 个正在运行的浏览器窗口吗？`)) return;
       await ipcRenderer.invoke('stop-all');
       showToast('已关闭所有运行中的浏览器窗口');
     });
 
-    document.getElementById('searchKeyword').addEventListener('input', renderTable);
+    document.getElementById('searchKeyword').addEventListener('input', () => {
+      if (searchRenderFrame) return;
+      searchRenderFrame = requestAnimationFrame(() => {
+        searchRenderFrame = 0;
+        renderTable(true);
+      });
+    });
     document.getElementById('filterGroup').addEventListener('change', (e) => {
       localStorage.setItem('dt_filter_group', e.target.value);
-      renderTable();
+      renderTable(true);
     });
-    document.getElementById('filterStatus').addEventListener('change', renderTable);
+    document.getElementById('filterStatus').addEventListener('change', () => renderTable(true));
 
     document.getElementById('checkAll').addEventListener('change', (e) => {
       if (e.target.checked) {
-        allEnvironments.forEach(env => selectedIds.add(env.id));
+        for (let i = 0; i < filteredEnvironments.length; i++) selectedIds.add(filteredEnvironments[i].id);
       } else {
-        selectedIds.clear();
+        for (let i = 0; i < filteredEnvironments.length; i++) selectedIds.delete(filteredEnvironments[i].id);
       }
-      renderTable();
+      syncVisibleRowCheckboxes();
+      updateCheckAllState();
     });
 
-    // 接收状态广播 (带差异比对，避免无变更时反复销毁重建 DOM 引发内存泄露或黑屏)
-    let lastRenderedState = '';
-    ipcRenderer.on('state-updated', async (_event, state) => {
-      const stateStr = JSON.stringify(state);
-      if (stateStr === lastRenderedState) return;
-      lastRenderedState = stateStr;
+    // 主进程已对状态按版本增量去重：仅运行状态变化走极轻量局部更新，完整更新复用行池且跳过未变化节点。
+    ipcRenderer.on('state-updated', (_event, state) => {
+      if (!state || typeof state !== 'object') return;
+      if (state.partial === 'running') {
+        runningStatus = state.running || {};
+        document.getElementById('statRunning').textContent = Object.keys(runningStatus).length;
+        if (document.getElementById('filterStatus').value !== 'all') {
+          renderTable(false);
+        } else {
+          patchVisibleRowsForRunningChange();
+        }
+        return;
+      }
 
       if (state.activeFont) {
         applyCustomFont(state.activeFont);
@@ -4040,11 +5180,16 @@
       }
 
       updateBrowserCore(state.settings?.browserCore);
-      allEnvironments = state.environments || [];
+      confirmRandomFingerprint = state.settings?.confirmRandomFingerprint !== false;
+      allEnvironments = Array.isArray(state.environments) ? state.environments : [];
       runningStatus = state.running || {};
-      await refreshGroups();
+      indexEnvironments(allEnvironments);
+      for (const id of selectedIds) {
+        if (!environmentsById.has(id)) selectedIds.delete(id);
+      }
+      syncGroupsFromState(state);
       updateGroupsDropdown();
-      renderTable();
+      renderTable(false);
       updateStats();
     });
 
@@ -4052,7 +5197,7 @@
     const QQ_GROUP_NUMBER = '328399769';
     const GITHUB_REPO_URL = 'https://github.com/wei3470231/DT-Fingerprint-Browser';
     const GITHUB_RELEASES_URL = 'https://github.com/wei3470231/DT-Fingerprint-Browser/releases';
-    const APP_CURRENT_VERSION = '3.1.1';
+    const APP_CURRENT_VERSION = '3.2.0';
 
     const btnCopyQQ = document.getElementById('btnCopyQQ');
     const badgeCopyQQ = document.getElementById('badgeCopyQQ');
@@ -4389,7 +5534,10 @@
     const btnStopSync = document.getElementById('btnStopSync');
 
     let currentSelectedMasterId = null;
+    let currentConnectedSyncIds = [];
+    const uncheckedSyncSlaves = new Set();
     let syncModalPollTimer = null;
+    let lastSyncPollSignature = '';
 
     function closeSyncModal() {
       if (syncModal) syncModal.classList.remove('show');
@@ -4401,25 +5549,32 @@
 
     if (syncModalClose) syncModalClose.addEventListener('click', closeSyncModal);
 
+    let lastSyncUiActive = null;
+
     async function updateSyncUI() {
+      if (document.hidden && (!syncModal || !syncModal.classList.contains('show'))) return null;
       try {
         const status = await ipcRenderer.invoke('get-sync-status');
-        if (status && status.enabled && status.masterId) {
-          if (syncStatusBadge) {
-            syncStatusBadge.className = 'status-badge running';
-            syncStatusBadge.innerHTML = `${icon('bolt', { size: 12 })} 同步运行中`;
+        const isActive = Boolean(status && status.enabled && status.masterId);
+        if (isActive !== lastSyncUiActive) {
+          lastSyncUiActive = isActive;
+          if (isActive) {
+            if (syncStatusBadge) {
+              syncStatusBadge.className = 'status-badge running';
+              syncStatusBadge.innerHTML = `${icon('bolt', { size: 12 })} 同步运行中`;
+            }
+            if (syncStatusDot) syncStatusDot.style.display = 'inline-block';
+            if (btnStartSync) btnStartSync.style.display = 'none';
+            if (btnStopSync) btnStopSync.style.display = 'inline-flex';
+          } else {
+            if (syncStatusBadge) {
+              syncStatusBadge.className = 'status-badge stopped';
+              syncStatusBadge.textContent = '未开启';
+            }
+            if (syncStatusDot) syncStatusDot.style.display = 'none';
+            if (btnStartSync) btnStartSync.style.display = 'inline-flex';
+            if (btnStopSync) btnStopSync.style.display = 'none';
           }
-          if (syncStatusDot) syncStatusDot.style.display = 'inline-block';
-          if (btnStartSync) btnStartSync.style.display = 'none';
-          if (btnStopSync) btnStopSync.style.display = 'inline-flex';
-        } else {
-          if (syncStatusBadge) {
-            syncStatusBadge.className = 'status-badge stopped';
-            syncStatusBadge.textContent = '未开启';
-          }
-          if (syncStatusDot) syncStatusDot.style.display = 'none';
-          if (btnStartSync) btnStartSync.style.display = 'inline-flex';
-          if (btnStopSync) btnStopSync.style.display = 'none';
         }
         return status;
       } catch (_) {
@@ -4430,21 +5585,32 @@
     // 核心函数：刷新键鼠同步弹窗内的数据与DOM
     async function refreshSyncModalData() {
       try {
-        // 关键：强制拉取后台真实全量状态与运行中实例
-        const [state, syncStatus] = await Promise.all([
-          ipcRenderer.invoke('get-state'),
+        const [running, syncStatus] = await Promise.all([
+          ipcRenderer.invoke('get-running-status'),
           ipcRenderer.invoke('get-sync-status')
         ]);
 
-        if (state) {
-          allEnvironments = state.environments || [];
-          runningStatus = state.running || {};
+        if (running) {
+          runningStatus = running;
+        }
+        if (allEnvironments.length === 0) {
+          const state = await ipcRenderer.invoke('get-state');
+          if (state) {
+            allEnvironments = Array.isArray(state.environments) ? state.environments : [];
+            runningStatus = state.running || runningStatus;
+            indexEnvironments(allEnvironments);
+          }
         }
 
         const runningIds = (syncStatus?.connectedEnvIds || []).filter(id => runningStatus[id]);
+        currentConnectedSyncIds = runningIds;
+        const runningChromiumCount = Object.values(runningStatus || {}).filter(info => info?.core === 'chromium').length;
         if (syncRunningCountTip) {
-          syncRunningCountTip.textContent = `可同步的 Electron 窗口：${runningIds.length}`;
+          syncRunningCountTip.textContent = runningChromiumCount > 0
+            ? `可同步 Electron 窗口：${runningIds.length}（另有 ${runningChromiumCount} 个 Chromium 窗口不支持）`
+            : `可同步的 Electron 窗口：${runningIds.length}`;
         }
+        lastSyncPollSignature = runningIds.slice().sort().join(',') + '|' + Object.keys(runningStatus || {}).sort().join(',');
 
         // 维护当前选中的 MasterId
         if (syncStatus && syncStatus.enabled && syncStatus.masterId && runningIds.includes(syncStatus.masterId)) {
@@ -4469,10 +5635,15 @@
       if (selectSyncMaster) selectSyncMaster.innerHTML = '';
 
       if (runningIds.length === 0) {
+        const runningChromiumCount = Object.values(runningStatus || {}).filter(info => info?.core === 'chromium').length;
+        const chromiumNotice = runningChromiumCount > 0
+          ? `<div style="font-size: 11px; color: var(--text-dim);">当前已启动 ${runningChromiumCount} 个 Chromium 窗口；键鼠镜像同步仅支持 Electron 内核窗口。</div>`
+          : '';
         syncMasterContainer.innerHTML = `
           <div style="font-size: 12px; color: var(--text-muted); text-align: center; padding: 14px 10px; display: flex; flex-direction: column; align-items: center; gap: 8px;">
             <div>${icon('alert-triangle', { size: 13 })} 请先启动 Electron 环境进行键鼠同步。</div>
-            <button class="btn btn-primary btn-sm" id="btnSyncQuickStartTwo" style="font-size: 11px; padding: 3px 12px;">${icon('rocket', { size: 13 })} 一键启动前 2 个环境</button>
+            ${chromiumNotice}
+            <button class="btn btn-primary btn-sm" id="btnSyncQuickStartTwo" style="font-size: 11px; padding: 3px 12px;">${icon('rocket', { size: 13 })} 一键启动前 2 个 Electron 环境</button>
           </div>
         `;
         const btnQuick = document.getElementById('btnSyncQuickStartTwo');
@@ -4498,7 +5669,7 @@
       }
 
       runningIds.forEach((id, index) => {
-        const env = allEnvironments.find(e => e.id === id);
+        const env = environmentsById.get(id);
         const name = env ? env.name : id;
         const port = runningStatus[id] ? runningStatus[id].port : '自动分配';
         const isSelected = currentSelectedMasterId === id;
@@ -4561,7 +5732,7 @@
       }
 
       candidateSlaves.forEach(id => {
-        const env = allEnvironments.find(e => e.id === id);
+        const env = environmentsById.get(id);
         const name = env ? env.name : id;
         const port = runningStatus[id] ? runningStatus[id].port : '';
 
@@ -4573,14 +5744,16 @@
         chk.value = id;
         chk.className = 'slave-chk sync-slave-chk';
 
-        // 默认全选从属端，或者如果已有同步配置则还原
-        if (syncStatus && syncStatus.enabled && Array.isArray(syncStatus.slaveIds) && syncStatus.slaveIds.includes(id)) {
-          chk.checked = true;
-        } else if (!syncStatus || !syncStatus.enabled) {
-          chk.checked = true; // 开启前默认全部跟随
+        // 默认全选从属端（同时保留用户当前在弹窗内手动取消勾选的状态），或者如果已有同步配置则还原
+        if (syncStatus && syncStatus.enabled && Array.isArray(syncStatus.slaveIds)) {
+          chk.checked = syncStatus.slaveIds.includes(id);
         } else {
-          chk.checked = false;
+          chk.checked = !uncheckedSyncSlaves.has(id);
         }
+        chk.addEventListener('change', () => {
+          if (chk.checked) uncheckedSyncSlaves.delete(id);
+          else uncheckedSyncSlaves.add(id);
+        });
 
         item.appendChild(chk);
         const infoDiv = document.createElement('div');
@@ -4598,7 +5771,7 @@
       await refreshSyncModalData();
       if (syncModal) syncModal.classList.add('show');
 
-      // 弹窗打开期间，每 1.5 秒轻量同步一次，外部新开窗口自动出现在列表中
+      // 弹窗打开期间，每 1.5 秒轻量同步一次，同时检测新启动与延迟接入 IPC Hub 的窗口
       if (syncModalPollTimer) clearInterval(syncModalPollTimer);
       syncModalPollTimer = setInterval(async () => {
         if (!syncModal.classList.contains('show')) {
@@ -4606,13 +5779,15 @@
           syncModalPollTimer = null;
           return;
         }
-        const state = await ipcRenderer.invoke('get-state');
-        if (state) {
-          const newRunning = Object.keys(state.running || {});
-          const oldRunning = Object.keys(runningStatus || {});
-          if (newRunning.length !== oldRunning.length || newRunning.some(id => !oldRunning.includes(id))) {
-            allEnvironments = state.environments || [];
-            runningStatus = state.running || {};
+        const [nextRunning, nextSync] = await Promise.all([
+          ipcRenderer.invoke('get-running-status'),
+          ipcRenderer.invoke('get-sync-status')
+        ]).catch(() => [null, null]);
+        if (nextRunning) {
+          const nextConnected = (nextSync?.connectedEnvIds || []).filter(id => nextRunning[id]);
+          const sig = nextConnected.slice().sort().join(',') + '|' + Object.keys(nextRunning).sort().join(',');
+          if (sig !== lastSyncPollSignature) {
+            runningStatus = nextRunning;
             await refreshSyncModalData();
           }
         }
@@ -4633,28 +5808,31 @@
     if (btnSelectAllSlaves) {
       btnSelectAllSlaves.addEventListener('click', () => {
         const chks = syncSlavesContainer.querySelectorAll('.slave-chk');
-        chks.forEach(c => c.checked = true);
+        chks.forEach(c => { c.checked = true; uncheckedSyncSlaves.delete(c.value); });
       });
     }
 
     if (btnInverseSlaves) {
       btnInverseSlaves.addEventListener('click', () => {
         const chks = syncSlavesContainer.querySelectorAll('.slave-chk');
-        chks.forEach(c => c.checked = !c.checked);
+        chks.forEach(c => {
+          c.checked = !c.checked;
+          if (c.checked) uncheckedSyncSlaves.delete(c.value);
+          else uncheckedSyncSlaves.add(c.value);
+        });
       });
     }
 
     if (btnStartSync) {
       btnStartSync.addEventListener('click', async () => {
-        const runningIds = Object.keys(runningStatus || {});
-        if (!currentSelectedMasterId || !runningIds.includes(currentSelectedMasterId)) {
-          alert('请选择一个正在运行中的主控窗口！');
+        if (!currentSelectedMasterId || !currentConnectedSyncIds.includes(currentSelectedMasterId)) {
+          alert('请选择一个已连接的 Electron 主控窗口！');
           return;
         }
         const chks = syncSlavesContainer.querySelectorAll('.slave-chk:checked');
-        const slaveIds = Array.from(chks).map(c => c.value);
+        const slaveIds = Array.from(chks).map(c => c.value).filter(id => currentConnectedSyncIds.includes(id));
         if (slaveIds.length === 0) {
-          alert('请至少勾选一个跟随镜像同步的从属窗口！');
+          alert('请至少勾选一个已连接的 Electron 从属窗口！');
           return;
         }
 
@@ -4672,6 +5850,19 @@
         }
       });
     }
+
+    // 全局 Escape 键关闭当前打开的顶层弹窗
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      if (clearCacheModal?.classList.contains('show')) { closeClearCacheModal(); return; }
+      if (modalBatchGroup?.classList.contains('show')) { modalBatchGroup.classList.remove('show'); return; }
+      if (modalGroupManager?.classList.contains('show')) { modalGroupManager.classList.remove('show'); return; }
+      if (cookieModal?.classList.contains('show')) { closeCookieModal(); return; }
+      if (syncModal?.classList.contains('show')) { closeSyncModal(); return; }
+      if (cloudSyncModal?.classList.contains('show')) { closeCloudModal(); return; }
+      if (themeModal?.classList.contains('show')) { closeThemeModal(); return; }
+      if (modal?.classList.contains('show')) { modal.classList.remove('show'); return; }
+    });
 
     if (btnStopSync) {
       btnStopSync.addEventListener('click', async () => {

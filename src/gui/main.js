@@ -51,6 +51,36 @@ if (!gotTheLock) {
 }
 
 let mainWindow = null;
+let rendererRecoveryScheduled = false;
+let lastRendererRecoveryAt = 0;
+
+function logRendererFailure(eventName, details = {}) {
+  const entry = JSON.stringify({
+    time: new Date().toISOString(),
+    event: eventName,
+    reason: details.reason || '',
+    exitCode: Number.isFinite(details.exitCode) ? details.exitCode : null,
+  }) + '\n';
+  fs.promises.mkdir(store.DATA_DIR, { recursive: true })
+    .then(() => fs.promises.appendFile(path.join(store.DATA_DIR, 'manager-renderer.log'), entry, 'utf8'))
+    .catch(error => console.warn('[DT Manager] 无法写入渲染进程诊断日志:', error.message));
+}
+
+function recoverRenderer(eventName, details = {}) {
+  logRendererFailure(eventName, details);
+  if (isQuitting || rendererRecoveryScheduled || !mainWindow || mainWindow.isDestroyed()) return;
+  const now = Date.now();
+  if (now - lastRendererRecoveryAt < 10000) {
+    console.warn('[DT Manager] 短时间内重复出现渲染进程异常，已限制自动重载。');
+    return;
+  }
+  lastRendererRecoveryAt = now;
+  rendererRecoveryScheduled = true;
+  setTimeout(() => {
+    rendererRecoveryScheduled = false;
+    if (!isQuitting && mainWindow && !mainWindow.isDestroyed()) mainWindow.reload();
+  }, 300);
+}
 let tray = null;
 let isQuitting = false;
 let hasShownTrayBalloon = false;
@@ -133,11 +163,13 @@ function createWindow() {
     mainWindow.focus();
     // 关键：强制 Chromium 表面重绘合成，杜绝双屏最小化恢复后的黑屏
     mainWindow.webContents.invalidate();
+    broadcastState(false);
   });
 
   mainWindow.on('show', () => {
     mainWindow.setSkipTaskbar(false);
     mainWindow.webContents.invalidate();
+    broadcastState(false);
   });
 
   mainWindow.on('focus', () => {
@@ -149,23 +181,15 @@ function createWindow() {
     mainWindow.webContents.invalidate();
   });
 
-  // 渲染进程崩溃与黑屏自愈机制
+  // 记录崩溃原因，并限制自动恢复频率，避免崩溃重载循环。
   mainWindow.webContents.on('render-process-gone', (_e, details) => {
-    console.warn('[DT Manager] 渲染进程异常，自动恢复重载:', details.reason);
-    if (details.reason !== 'clean-exit' && mainWindow && !mainWindow.isDestroyed()) {
-      setTimeout(() => {
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.reload();
-        }
-      }, 300);
-    }
+    console.warn('[DT Manager] 渲染进程异常:', details.reason, details.exitCode);
+    if (details.reason !== 'clean-exit') recoverRenderer('render-process-gone', details);
   });
 
   mainWindow.webContents.on('unresponsive', () => {
     console.warn('[DT Manager] 界面无响应，正在自动刷新恢复...');
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.reload();
-    }
+    recoverRenderer('unresponsive');
   });
 
   Menu.setApplicationMenu(null);
@@ -336,13 +360,93 @@ function createTray() {
   });
 }
 
+// 将环境对象投影为列表渲染所需的轻量摘要，大幅降低 IPC 序列化与内存拷贝开销；
+// 编辑弹窗需要完整字段时再通过 get-env 按单个 ID 拉取。
+function toEnvironmentListItem(env) {
+  if (!env || typeof env !== 'object') return env;
+  const fp = env.fp;
+  const proxy = env.proxy;
+  return {
+    id: env.id,
+    name: env.name,
+    group: env.group,
+    notes: env.notes,
+    browserCore: env.browserCore,
+    remotePortEnabled: env.remotePortEnabled,
+    remotePort: env.remotePort,
+    language: env.language,
+    timezone: env.timezone,
+    customUa: env.customUa,
+    proxy: proxy && proxy.enabled ? {
+      enabled: true,
+      type: proxy.type,
+      host: proxy.host,
+      port: proxy.port,
+      scope: proxy.scope,
+    } : { enabled: false },
+    fp: fp ? {
+      timezone: fp.timezone,
+      navigator: fp.navigator ? {
+        hardwareConcurrency: fp.navigator.hardwareConcurrency,
+        deviceMemory: fp.navigator.deviceMemory,
+      } : undefined,
+      screen: fp.screen ? {
+        width: fp.screen.width,
+        height: fp.screen.height,
+      } : undefined,
+      webgl: fp.webgl ? {
+        renderer: fp.webgl.renderer,
+      } : undefined,
+    } : undefined,
+  };
+}
+
+let cachedListProjection = { version: null, items: null };
+
+function getProjectedEnvironments() {
+  const { list, version } = store.getEnvironmentsSnapshot();
+  if (cachedListProjection.version !== version || !cachedListProjection.items) {
+    cachedListProjection = {
+      version,
+      items: list.map(toEnvironmentListItem),
+    };
+  }
+  return { list, items: cachedListProjection.items, version };
+}
+
+function fontSignature(font) {
+  if (!font) return '';
+  return `${font.id || ''}|${font.type || ''}|${font.fileUrl || ''}`;
+}
+
 // 统一数据与状态
 function getFullState() {
-  const environments = store.loadAll();
+  const { list, items, version: envVersion } = getProjectedEnvironments();
   const running = processManager.getRunningStatus();
   const settings = store.getSettings();
+  const settingsVersion = store.getSettingsVersion();
   const activeFont = store.getActiveFontInfo();
-  return { environments, running, settings, activeFont };
+  const groups = store.computeGroups(list, settings);
+  return {
+    state: { environments: items, groups, running, settings, activeFont },
+    meta: {
+      envVersion,
+      settingsVersion,
+      fontKey: fontSignature(activeFont),
+      runningJson: JSON.stringify(running),
+    },
+  };
+}
+
+let lastBroadcastMeta = {
+  envVersion: null,
+  settingsVersion: null,
+  fontKey: null,
+  runningJson: null,
+};
+
+function recordBroadcastMeta(meta) {
+  lastBroadcastMeta = { ...meta };
 }
 
 function isElectronWindowConnected(id, running) {
@@ -374,15 +478,42 @@ function comparableRotatingProxy(value) {
   return { enabled: true, filePath: value.filePath || '', rules: value.rules || '', mode: value.mode || 'random' };
 }
 
-let lastStateStr = '';
 function broadcastState(force = false) {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    const fullState = getFullState();
-    const str = JSON.stringify(fullState);
-    if (force || str !== lastStateStr) {
-      lastStateStr = str;
-      mainWindow.webContents.send('state-updated', fullState);
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (!force && !mainWindow.isVisible()) return;
+
+  if (!force && lastBroadcastMeta.envVersion !== null) {
+    const envVersion = store.getEnvironmentsVersion();
+    const settingsVersion = store.getSettingsVersion();
+    const activeFont = store.getActiveFontInfo();
+    const fontKey = fontSignature(activeFont);
+    const running = processManager.getRunningStatus();
+    const runningJson = JSON.stringify(running);
+
+    if (
+      envVersion === lastBroadcastMeta.envVersion &&
+      settingsVersion === lastBroadcastMeta.settingsVersion &&
+      fontKey === lastBroadcastMeta.fontKey
+    ) {
+      if (runningJson === lastBroadcastMeta.runningJson) {
+        return;
+      }
+      lastBroadcastMeta.runningJson = runningJson;
+      mainWindow.webContents.send('state-updated', { partial: 'running', running });
+      return;
     }
+  }
+
+  const { state, meta } = getFullState();
+  if (
+    force ||
+    meta.envVersion !== lastBroadcastMeta.envVersion ||
+    meta.settingsVersion !== lastBroadcastMeta.settingsVersion ||
+    meta.fontKey !== lastBroadcastMeta.fontKey ||
+    meta.runningJson !== lastBroadcastMeta.runningJson
+  ) {
+    recordBroadcastMeta(meta);
+    mainWindow.webContents.send('state-updated', state);
   }
 }
 
@@ -402,6 +533,13 @@ function confirmEnvironmentOverwrite(env) {
     (env.group || '默认分组') + ' · ' + (env.browserCore === 'chromium' ? 'Chromium' : 'Electron'), '确认覆盖');
 }
 
+function confirmEnvironmentBatchOverwrite(environments) {
+  const names = environments.slice(0, 8).map(env => '「' + env.name + '」').join('、');
+  const remaining = environments.length > 8 ? ' 等 ' + environments.length + ' 个环境' : '';
+  return confirmCloudAction('整批恢复会覆盖本机 ' + environments.length + ' 个同名环境，是否继续？',
+    '受影响的环境：' + names + remaining + '。备份中的其他环境会新增；未涉及的本机环境保持不变。', '确认整批恢复');
+}
+
 const backupFileFilters = [{ name: 'DT 同步备份', extensions: ['dt-sync.gz', 'gz'] }];
 let selectedBackupFile = null;
 
@@ -411,27 +549,71 @@ app.whenReady().then(async () => {
   createTray();
 
   // IPC 接口
-  ipcMain.handle('get-state', () => getFullState());
+  ipcMain.handle('get-state', () => {
+    const { state, meta } = getFullState();
+    recordBroadcastMeta(meta);
+    return state;
+  });
+  ipcMain.handle('get-env', (_e, id) => store.getEnvironment(id));
+  ipcMain.handle('get-running-status', () => processManager.getRunningStatus());
   ipcMain.handle('get-settings', () => store.getSettings());
+  async function persistCloudConnection(config) {
+    if (!config.address && !config.key) return config;
+    const current = store.getSettings().cloudSync || {};
+    if (current.address !== config.address || current.key !== config.key) {
+      await store.withStoreWrite(() => store.updateSettings({ cloudSync: config }));
+    }
+    return config;
+  }
+
   ipcMain.handle('cloud-save-connection', async (_event, input) => {
     const cloudSyncConfig = cloudSync.normalizeConnection(input);
     await store.withStoreWrite(() => store.updateSettings({ cloudSync: cloudSyncConfig }));
     return cloudSyncConfig;
   });
+  ipcMain.handle('cloud-test-connection', async (_event, input) => {
+    const config = cloudSync.normalizeConnection(input);
+    const list = await cloudSync.listEnvironments(config);
+    await persistCloudConnection(config);
+    return { ok: true, count: list.environments.length, maxBytes: list.maxBytes, connection: config };
+  });
   ipcMain.handle('cloud-local-environments', () => cloudSync.localEnvironments());
-  ipcMain.handle('cloud-list', (_event, input) => cloudSync.listEnvironments(cloudSync.normalizeConnection(input)));
+  ipcMain.handle('cloud-list', async (_event, input) => {
+    const config = cloudSync.normalizeConnection(input);
+    const result = await cloudSync.listEnvironments(config);
+    await persistCloudConnection(config);
+    return result;
+  });
   ipcMain.handle('cloud-list-backups', () => cloudSync.listBackups());
   ipcMain.handle('cloud-open-backups', () => {
     fs.mkdirSync(cloudSync.backupDirectory, { recursive: true });
     return shell.openPath(cloudSync.backupDirectory);
   });
-  ipcMain.handle('cloud-upload', (_event, { connection, selection }) => {
-    return cloudSync.uploadSelection(cloudSync.normalizeConnection(connection), selection);
+  ipcMain.handle('cloud-upload', async (_event, { connection, selection }) => {
+    const config = cloudSync.normalizeConnection(connection);
+    await persistCloudConnection(config);
+    return cloudSync.uploadSelection(config, selection);
   });
   ipcMain.handle('cloud-download', async (_event, { connection, item }) => {
-    const result = await cloudSync.syncEnvironment(cloudSync.normalizeConnection(connection), item, confirmEnvironmentOverwrite);
+    const config = cloudSync.normalizeConnection(connection);
+    await persistCloudConnection(config);
+    const result = await cloudSync.syncEnvironment(config, item, confirmEnvironmentOverwrite);
     if (result) broadcastState(true);
     return result;
+  });
+  ipcMain.handle('cloud-restore-snapshot', async (_event, { connection, revision }) => {
+    const config = cloudSync.normalizeConnection(connection);
+    await persistCloudConnection(config);
+    const result = await cloudSync.syncSnapshot(config, revision, confirmEnvironmentBatchOverwrite);
+    if (result) broadcastState(true);
+    return result;
+  });
+  ipcMain.handle('cloud-delete-snapshot', async (_event, { connection, revision, label }) => {
+    const config = cloudSync.normalizeConnection(connection);
+    if (!await confirmCloudAction('确认删除云端备份？',
+      (label || revision) + '\n删除后无法从服务器恢复该云端快照。', '确认删除')) return null;
+    await persistCloudConnection(config);
+    return cloudSync.deleteSnapshot(config, revision);
   });
   ipcMain.handle('cloud-export-file', async () => {
     const date = new Date().toISOString().replace(/[:.]/g, '-');
@@ -458,6 +640,12 @@ app.whenReady().then(async () => {
   ipcMain.handle('cloud-restore-file', async (_event, id) => {
     if (!selectedBackupFile) throw new Error('请先选择本地备份文件。');
     const result = await cloudSync.restoreFile(selectedBackupFile, id, confirmEnvironmentOverwrite);
+    if (result) broadcastState(true);
+    return result;
+  });
+  ipcMain.handle('cloud-restore-file-all', async () => {
+    if (!selectedBackupFile) throw new Error('请先选择本地备份文件。');
+    const result = await cloudSync.restoreFileAll(selectedBackupFile, confirmEnvironmentBatchOverwrite);
     if (result) broadcastState(true);
     return result;
   });
@@ -882,6 +1070,19 @@ app.whenReady().then(async () => {
       } catch (err) {
         return { success: false, error: err.message };
       }
+    }
+    return { success: false };
+  });
+
+  ipcMain.handle('select-extension-dir', async () => {
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: '选择 Chrome 扩展解压目录 (包含 manifest.json)',
+      properties: ['openDirectory']
+    });
+    if (!res.canceled && res.filePaths && res.filePaths.length > 0) {
+      const dirPath = res.filePaths[0];
+      const hasManifest = fs.existsSync(path.join(dirPath, 'manifest.json'));
+      return { success: true, dirPath, hasManifest };
     }
     return { success: false };
   });

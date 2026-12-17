@@ -13,8 +13,8 @@ const { generateFingerprint } = require('../fp-sdk');
 
 const fullInstaller = process.argv.includes('--full');
 const packageFile = path.resolve(__dirname, '../dist', fullInstaller
-  ? 'DT-Fingerprint-Browser-v3.1.1-Full-Setup.exe'
-  : 'DT-Fingerprint-Browser-v3.1.1-Portable.zip');
+  ? 'DT-Fingerprint-Browser-v3.2.0-Full-Setup.exe'
+  : 'DT-Fingerprint-Browser-v3.2.0-Portable.zip');
 const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-portable-v30-'));
 const app = path.join(sandbox, 'Portable app');
 const data = path.join(app, 'data');

@@ -77,7 +77,7 @@ function browserConnection(address) {
         const timer = setTimeout(() => {
           calls.delete(id);
           reject(new Error('Chromium Cookie 操作超时。'));
-        }, 5000);
+        }, 20000);
         calls.set(id, { method, resolve, reject, timer });
         socket.send(JSON.stringify({ id, method, params, sessionId }));
       });
@@ -89,12 +89,15 @@ function chromiumCookieParams(cookie) {
   const domain = cookie.domain.replace(/^\./, '');
   const address = domain.includes(':') ? '[' + domain.replace(/^\[|\]$/g, '') + ']' : domain;
   const { name, value, path: cookiePath, secure, httpOnly, sameSite, priority, sourceScheme, sourcePort, partitionKey } = cookie;
-  return {
-    name, value, path: cookiePath, secure, httpOnly, sameSite, priority, sourceScheme, sourcePort, partitionKey,
+  const params = {
+    name, value, path: cookiePath, secure, httpOnly, sameSite, priority, partitionKey,
     url: (secure ? 'https://' : 'http://') + address + (cookiePath || '/'),
     domain: cookie.domain.startsWith('.') ? cookie.domain : undefined,
     expires: cookie.session ? undefined : cookie.expires,
   };
+  if (sourceScheme && sourceScheme !== 'Unset') params.sourceScheme = sourceScheme;
+  if (Number.isInteger(sourcePort) && sourcePort > 0 && sourcePort <= 65535) params.sourcePort = sourcePort;
+  return params;
 }
 
 async function chromiumCookies(executable, profile, cookies) {
@@ -132,8 +135,8 @@ async function chromiumCookies(executable, profile, cookies) {
     }
     const result = await connection.send('Storage.getCookies');
     if (!Array.isArray(result.cookies)) throw new Error('未能读取 Chromium Cookie。');
-    if (result.cookies.some(cookie => cookie.partitionKeyOpaque)) throw new Error('Chromium 环境含有无法导出的站点分区 Cookie。');
-    return result.cookies;
+    // Opaque CHIPS cookies from sandboxed iframes (e.g. Cloudflare/embedded widgets) cannot be recreated across profiles; skip them instead of failing the backup.
+    return result.cookies.filter(cookie => !cookie.partitionKeyOpaque);
   } finally {
     if (connection) {
       connection.send('Browser.close').catch(() => {});

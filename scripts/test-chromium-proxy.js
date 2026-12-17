@@ -177,6 +177,8 @@ function createSocksProxy(host, port, sockets, hits, credentials) {
 async function main() {
   const originHits = [];
   const proxyHits = [];
+  const authHttpHits = [];
+  const authHttpConnectHits = [];
   const connectHits = [];
   const socksHits = [];
   const socksSockets = new Set();
@@ -208,12 +210,39 @@ async function main() {
     socket.destroy();
   });
 
+  const authHttpCredentials = { username: 'release-http-user', password: 'release-http-password' };
+  const authHttpExpected = 'Basic ' + Buffer.from(authHttpCredentials.username + ':' + authHttpCredentials.password).toString('base64');
+  const authenticatedHttp = http.createServer((req, res) => {
+    if (req.headers['proxy-authorization'] !== authHttpExpected) {
+      res.writeHead(407, { 'Proxy-Authenticate': 'Basic realm="release-test"' }).end();
+      return;
+    }
+    const url = URL.parse(req.url);
+    if (!url?.hostname.endsWith('.release.test')) {
+      res.writeHead(403).end();
+      return;
+    }
+    authHttpHits.push(url.pathname);
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.end('auth-http:' + url.pathname);
+  });
+  authenticatedHttp.on('connect', (req, socket) => {
+    socket.on('error', () => {});
+    if (req.headers['proxy-authorization'] !== authHttpExpected) {
+      socket.end('HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="release-test"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
+      return;
+    }
+    authHttpConnectHits.push(req.url);
+    socket.end('HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
+  });
+
   let page;
   let socks;
   let authenticatedSocks;
   try {
     const originPort = await listen(origin);
     const proxyPort = await listen(proxy);
+    const authenticatedHttpPort = await listen(authenticatedHttp);
     const tlsProbePort = await listen(tlsProbe);
     socks = createSocksProxy('target.release.test', originPort, socksSockets, socksHits);
     const socksPort = await listen(socks);
@@ -325,6 +354,45 @@ async function main() {
     page.close();
     page = null;
     await browsers.stop(id);
+    const authHttpConfig = { ...config, port: authenticatedHttpPort, type: 'http', ...authHttpCredentials };
+    store.updateEnvironment(id, { proxy: { ...authHttpConfig, scope: 'all' } });
+    await browsers.launch(id, options);
+    page = await openPage(debugPort);
+    await navigate(page, url('target.release.test', '/auth-http-global'), 'auth-http:/auth-http-global');
+    await navigate(page, url('white.target.release.test', '/auth-http-whitelist'), 'direct:/auth-http-whitelist');
+    assert.ok(authHttpHits.includes('/auth-http-global'));
+    assert.ok(!originHits.includes('/auth-http-global'));
+    const authConnect = await page.send('Page.navigate', { url: 'https://' + tlsAuthority + '/auth-connect' });
+    assert.match(authConnect.errorText || '', /ERR_TUNNEL_CONNECTION_FAILED|ERR_PROXY_CONNECTION_FAILED/);
+    assert.ok(authHttpConnectHits.includes(tlsAuthority), 'Authenticated HTTP proxy must receive HTTPS CONNECT');
+    assert.equal(unexpectedTlsConnections, 0, 'Rejected authenticated CONNECT must not reach origin directly');
+    page.close();
+    page = null;
+    await browsers.stop(id);
+    console.log('PASS Chromium authenticated HTTP global proxy, HTTPS CONNECT and direct whitelist');
+
+    store.updateEnvironment(id, { proxy: authHttpConfig });
+    await browsers.launch(id, options);
+    page = await openPage(debugPort);
+    await navigate(page, url('target.release.test', '/auth-http-rule'), 'auth-http:/auth-http-rule');
+    await navigate(page, url('other.release.test', '/auth-http-unmatched'), 'direct:/auth-http-unmatched');
+    assert.ok(!originHits.includes('/auth-http-rule'));
+    page.close();
+    page = null;
+    await browsers.stop(id);
+    console.log('PASS Chromium authenticated HTTP rule proxy and direct exceptions');
+
+    store.updateEnvironment(id, { proxy: { ...authHttpConfig, password: 'wrong-http-password' } });
+    await browsers.launch(id, options);
+    page = await openPage(debugPort);
+    const rejectedHttp = await page.send('Page.navigate', { url: url('target.release.test', '/auth-http-rejected') });
+    assert.match(rejectedHttp.errorText || '', /ERR_INVALID_AUTH_CREDENTIALS|ERR_PROXY_AUTH_UNSUPPORTED|ERR_PROXY_CONNECTION_FAILED|ERR_TUNNEL_CONNECTION_FAILED|ERR_UNEXPECTED_PROXY_AUTH/);
+    assert.ok(!originHits.includes('/auth-http-rejected'));
+    page.close();
+    page = null;
+    await browsers.stop(id);
+    console.log('PASS failed HTTP proxy authentication prevents direct fallback');
+
     await close(proxy);
     store.updateEnvironment(id, { proxy: config });
     await browsers.launch(id, options);
@@ -339,7 +407,7 @@ async function main() {
     try { await browsers.stopAll(); }
     finally {
       for (const socket of socksSockets) socket.destroy();
-      const servers = [origin, proxy, tlsProbe];
+      const servers = [origin, proxy, authenticatedHttp, tlsProbe];
       if (socks) servers.push(socks);
       if (authenticatedSocks) servers.push(authenticatedSocks);
       await Promise.all(servers.map(close));

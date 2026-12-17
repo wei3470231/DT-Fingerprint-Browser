@@ -28,7 +28,7 @@ function parseCookies(rawText, format = 'auto') {
       const list = Array.isArray(parsed) ? parsed : [parsed];
       cookies = list.map(c => normalizeCookieObject(c)).filter(Boolean);
     } else if (format === 'netscape') {
-      cookies = parseNetscapeCookies(trimmed);
+      cookies = parseNetscapeCookies(rawText);
     } else {
       // auto 智能检测
       if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
@@ -37,10 +37,10 @@ function parseCookies(rawText, format = 'auto') {
           const list = Array.isArray(parsed) ? parsed : [parsed];
           cookies = list.map(c => normalizeCookieObject(c)).filter(Boolean);
         } catch (_) {
-          cookies = parseNetscapeCookies(trimmed);
+          cookies = parseNetscapeCookies(rawText);
         }
       } else {
-        cookies = parseNetscapeCookies(trimmed);
+        cookies = parseNetscapeCookies(rawText);
       }
     }
   } catch (err) {
@@ -69,27 +69,31 @@ function normalizeCookieObject(c) {
   let secure = Boolean(c.secure);
   let httpOnly = Boolean(c.httpOnly);
   
-  // 过期时间统一换算为秒数 (Unix timestamp in seconds)
+  // 过期时间统一换算为秒数 (Unix timestamp in seconds)；会话 Cookie（session=true 或 expires<=0）保留 undefined
   let expirationDate = undefined;
-  if (c.expirationDate !== undefined && c.expirationDate !== null) {
-    expirationDate = Number(c.expirationDate);
-    if (expirationDate > 1e11) expirationDate = Math.floor(expirationDate / 1000); // 毫秒转秒
-  } else if (c.expires !== undefined && c.expires !== null) {
-    const expNum = Number(c.expires);
-    if (!isNaN(expNum) && expNum > 0) {
-      expirationDate = expNum > 1e11 ? Math.floor(expNum / 1000) : expNum;
-    } else {
-      const parsedDate = Date.parse(c.expires);
-      if (!isNaN(parsedDate)) expirationDate = Math.floor(parsedDate / 1000);
+  if (!c.session) {
+    const rawExp = c.expirationDate ?? c.expires;
+    if (rawExp !== undefined && rawExp !== null && rawExp !== '') {
+      const expNum = Number(rawExp);
+      if (Number.isFinite(expNum)) {
+        if (expNum > 0) {
+          expirationDate = expNum > 1e11 ? Math.floor(expNum / 1000) : expNum;
+        }
+      } else if (typeof rawExp === 'string') {
+        const parsedDate = Date.parse(rawExp);
+        if (Number.isFinite(parsedDate) && parsedDate > 0) {
+          expirationDate = Math.floor(parsedDate / 1000);
+        }
+      }
     }
   }
 
   let sameSite = 'unspecified';
   if (c.sameSite) {
-    const s = String(c.sameSite).toLowerCase();
-    if (s.includes('lax')) sameSite = 'lax';
-    else if (s.includes('strict')) sameSite = 'strict';
-    else if (s.includes('no')) sameSite = 'no_restriction';
+    const s = String(c.sameSite).trim().toLowerCase();
+    if (s === 'lax') sameSite = 'lax';
+    else if (s === 'strict') sameSite = 'strict';
+    else if (s === 'none' || s === 'no_restriction') sameSite = 'no_restriction';
   }
 
   return {
@@ -113,43 +117,51 @@ function parseNetscapeCookies(text) {
   const result = [];
 
   for (const line of lines) {
-    let trimmed = line.trim();
-    if (!trimmed) continue;
+    let rawLine = line.replace(/\r$/, '');
+    let lead = rawLine.trimStart();
+    if (!lead) continue;
 
     // 标准 Netscape/curl 规范中，HttpOnly 类型的 Cookie 会被标以 #HttpOnly_ 前缀
     let isHttpOnly = false;
-    if (trimmed.startsWith('#HttpOnly_')) {
+    if (lead.startsWith('#HttpOnly_')) {
       isHttpOnly = true;
-      trimmed = trimmed.substring('#HttpOnly_'.length).trim();
-    } else if (trimmed.startsWith('#')) {
+      rawLine = lead.substring('#HttpOnly_'.length).trimStart();
+    } else if (lead.startsWith('#')) {
       // 真正的普通注释行跳过
       continue;
+    } else {
+      rawLine = lead;
     }
 
-    // 以 Tab 制表符分割，部分软件可能用空格，优先支持制表符，兜底多个空格
-    let parts = trimmed.split('\t');
-    if (parts.length < 7) {
-      parts = trimmed.split(/\s+/);
-    }
+    // 优先按 Tab 制表符分割（保留末尾空 value 的制表符）；仅当不含制表符时兜底按空白分割并严格校验列格式
+    const hasTab = rawLine.includes('\t');
+    const parts = hasTab ? rawLine.split('\t') : rawLine.trim().split(/\s+/);
 
     if (parts.length >= 7) {
       const domain = parts[0].trim();
-      const path = parts[2].trim() || '/';
-      const secure = parts[3].trim().toUpperCase() === 'TRUE';
-      let expirationDate = Number(parts[4].trim());
-      if (isNaN(expirationDate) || expirationDate <= 0) expirationDate = undefined;
+      const flagStr = parts[1].trim().toUpperCase();
+      let cookiePath = parts[2].trim() || '/';
+      if (!cookiePath.startsWith('/')) cookiePath = '/' + cookiePath;
+      const secureStr = parts[3].trim().toUpperCase();
+      const expStr = parts[4].trim();
+      const name = parts[5].trim();
+      const value = hasTab ? parts.slice(6).join('\t') : parts.slice(6).join(' ');
+
+      if (!hasTab && (!/^(TRUE|FALSE)$/.test(flagStr) || !/^(TRUE|FALSE)$/.test(secureStr) || !/^-?\d+$/.test(expStr))) {
+        continue;
+      }
+
+      const secure = secureStr === 'TRUE';
+      let expirationDate = Number(expStr);
+      if (!Number.isFinite(expirationDate) || expirationDate <= 0) expirationDate = undefined;
       else if (expirationDate > 1e11) expirationDate = Math.floor(expirationDate / 1000);
 
-      const name = parts[5].trim();
-      // value 取后续剩余所有内容，防止值中含分隔符
-      const value = parts.slice(6).join('\t').trim();
-
-      if (name) {
+      if (domain && name) {
         result.push({
           name,
           value,
           domain,
-          path,
+          path: cookiePath,
           secure,
           httpOnly: isHttpOnly,
           expirationDate,
@@ -215,8 +227,11 @@ function exportAsNetscape(cookies) {
 /**
  * 根据 Cookie 的 domain 和 path 构造 Electron session.cookies.set() 必须的合法 URL
  */
-function buildCookieUrl(cookie) {
-  let domain = (cookie.domain || 'localhost').replace(/^\./, '');
+function buildCookieUrl(cookie = {}) {
+  let domain = String(cookie.domain || '').trim().replace(/^\.+/, '') || 'localhost';
+  if (domain.includes(':') && !domain.startsWith('[')) {
+    domain = '[' + domain.replace(/^\[|\]$/g, '') + ']';
+  }
   const proto = cookie.secure ? 'https://' : 'http://';
   let p = cookie.path || '/';
   if (!p.startsWith('/')) p = '/' + p;

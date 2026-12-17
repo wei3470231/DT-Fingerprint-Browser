@@ -80,7 +80,7 @@ function preloadIcons() {
 
 function getIconSvg(name, options = {}) {
   preloadIcons();
-  let svg = iconCache.get(name) || BUILTIN_ICONS[name];
+  let svg = iconCache.get(name) || (Object.hasOwn(BUILTIN_ICONS, name) ? BUILTIN_ICONS[name] : undefined);
   const width = options.width || options.size;
   const height = options.height || options.size;
 
@@ -90,21 +90,33 @@ function getIconSvg(name, options = {}) {
 
   if (width || height || options.className || options.style || options.color) {
     let replaced = svg;
-    if (width) replaced = replaced.replace(/width="[^"]*"/, `width="${width}"`);
-    if (height) replaced = replaced.replace(/height="[^"]*"/, `height="${height}"`);
-    if (options.className) replaced = replaced.replace(/<svg\s+/, `<svg class="${options.className}" `);
-    let extraStyle = options.style || '';
     if (options.color) {
-      extraStyle = (extraStyle ? extraStyle + ';' : '') + `color:${options.color}`;
       replaced = replaced.replace(/stroke="currentColor"/g, `stroke="${options.color}"`);
     }
-    if (extraStyle) {
-      if (replaced.includes('style="')) {
-        replaced = replaced.replace(/style="([^"]*)"/, `style="$1;${extraStyle}"`);
-      } else {
-        replaced = replaced.replace(/<svg\s+/, `<svg style="${extraStyle}" `);
+    replaced = replaced.replace(/<svg\b[^>]*>/, openTag => {
+      let tag = openTag;
+      if (width) {
+        tag = /\swidth="[^"]*"/.test(tag) ? tag.replace(/(\s)width="[^"]*"/, `$1width="${width}"`) : tag.replace(/<svg\b/, `<svg width="${width}"`);
       }
-    }
+      if (height) {
+        tag = /\sheight="[^"]*"/.test(tag) ? tag.replace(/(\s)height="[^"]*"/, `$1height="${height}"`) : tag.replace(/<svg\b/, `<svg height="${height}"`);
+      }
+      if (options.className) {
+        tag = tag.replace(/<svg\b/, `<svg class="${options.className}"`);
+      }
+      let extraStyle = options.style || '';
+      if (options.color) {
+        extraStyle = (extraStyle ? extraStyle + ';' : '') + `color:${options.color}`;
+      }
+      if (extraStyle) {
+        if (/\sstyle="([^"]*)"/.test(tag)) {
+          tag = tag.replace(/(\s)style="([^"]*)"/, `$1style="$2;${extraStyle}"`);
+        } else {
+          tag = tag.replace(/<svg\b/, `<svg style="${extraStyle}"`);
+        }
+      }
+      return tag;
+    });
     return replaced;
   }
   return svg;

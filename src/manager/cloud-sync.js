@@ -23,7 +23,7 @@ const MAX_BUNDLE = 2 * 1024 ** 3;
 const TRANSFER_TIMEOUT = 15 * 60 * 1000;
 const REVISION = /^[0-9a-f]{32}$/;
 const BACKUP_ID = /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z-[0-9a-f]{8}$/;
-const DEVICE_SETTINGS = ['cloudSync', 'autoStart', 'autoStartSilent'];
+const DEVICE_SETTINGS = ['cloudSync', 'autoStart', 'autoStartSilent', 'confirmRandomFingerprint'];
 const backupDirectory = path.join(store.DATA_DIR, 'cloud-backups');
 
 function normalizeConnection({ address = '', key = '' } = {}) {
@@ -445,12 +445,21 @@ function selectedEnvironments({ ids, group } = {}) {
   const environments = store.loadAll();
   let selected;
   if (typeof group === 'string') {
-    selected = environments.filter(env => (env.group || '') === group);
+    const targetGroup = group.trim() || '默认分组';
+    selected = environments.filter(env => (env.group?.trim() || '默认分组') === targetGroup);
   } else if (Array.isArray(ids) && new Set(ids).size === ids.length) {
-    selected = environments.filter(env => ids.includes(env.id));
+    const idSet = new Set(ids);
+    selected = environments.filter(env => idSet.has(env.id));
     if (selected.length !== ids.length) throw new Error('有环境已变更，请重新选择。');
   }
   if (!selected?.length) throw new Error('请选择要上传的环境。');
+  const seenNames = new Set();
+  for (const env of selected) {
+    if (seenNames.has(env.name)) {
+      throw new Error('所选环境包含重复名称「' + env.name + '」，请先修改名称后再批量上传。');
+    }
+    seenNames.add(env.name);
+  }
   return selected;
 }
 
@@ -468,35 +477,29 @@ async function uploadSelection(config, selection) {
   return withOfflineWorkspace(async work => {
     const selected = selectedEnvironments(selection);
     requireStopped(selected);
-    const uploaded = [];
-    for (const env of selected) {
-      const job = fs.mkdtempSync(path.join(work, 'upload-'));
-      const file = path.join(job, 'upload.dt-sync.gz');
+    const job = fs.mkdtempSync(path.join(work, 'upload-'));
+    const file = path.join(job, 'upload.dt-sync.gz');
+    try {
+      await prepareArchive(job, selected, file);
+      const size = fs.statSync(file).size;
+      if (size > maxBytes) throw new Error('同步包超过服务端允许的大小。');
+      const checksum = await digest(file);
+      const body = fs.createReadStream(file);
       try {
-        await prepareArchive(job, [env], file);
-        const size = fs.statSync(file).size;
-        if (size > maxBytes) throw new Error('同步包超过服务端允许的大小。');
-        const checksum = await digest(file);
-        const body = fs.createReadStream(file);
-        try {
-          const reply = await request(config, {
-            method: 'PUT', body, duplex: 'half',
-            headers: {
-              'Content-Type': 'application/octet-stream', 'Content-Length': String(size),
-              'X-DT-SHA256': checksum, 'X-DT-Environment-Count': '1', 'X-DT-Website-Data': '0',
-            },
-          }, ENVIRONMENT_API);
-          validateSnapshot((await reply.json()).snapshot);
-          uploaded.push(env.name);
-        } finally { body.destroy(); }
-      } catch (error) {
-        throw new Error('已上传 ' + uploaded.length + ' 个环境。上传「' + env.name + '」失败。' + error.message, { cause: error });
-      } finally {
-        await fs.promises.rm(job, { recursive: true, force: true, maxRetries: 2, retryDelay: 100 })
-          .catch(error => console.warn('上传临时目录清理失败：' + error.code));
-      }
+        const reply = await request(config, {
+          method: 'PUT', body, duplex: 'half',
+          headers: {
+            'Content-Type': 'application/octet-stream', 'Content-Length': String(size),
+            'X-DT-SHA256': checksum, 'X-DT-Environment-Count': String(selected.length), 'X-DT-Website-Data': '0',
+          },
+        }, ENVIRONMENT_API);
+        const snapshot = validateSnapshot((await reply.json()).snapshot);
+        return { uploaded: selected.map(env => env.name), environmentCount: selected.length, snapshot };
+      } finally { body.destroy(); }
+    } finally {
+      await fs.promises.rm(job, { recursive: true, force: true, maxRetries: 2, retryDelay: 100 })
+        .catch(error => console.warn('上传临时目录清理失败：' + error.code));
     }
-    return { uploaded };
   }, false);
 }
 
@@ -517,68 +520,134 @@ async function readArchive(file, destination) {
 }
 
 async function approveEnvironment(name, approveOverwrite) {
-  const existing = store.loadAll().find(env => env.name === name);
-  if (!existing) return true;
-  requireStopped([existing]);
-  return approveOverwrite(environmentSummary(existing));
+  const matches = store.loadAll().filter(env => env.name === name);
+  if (!matches.length) return true;
+  requireStopped(matches);
+  return approveOverwrite(environmentSummary(matches[0]));
 }
 
-async function mergeEnvironment(work, extracted, remote) {
-  const all = store.loadAll();
-  const existing = all.find(env => env.name === remote.name);
-  const idTaken = id => all.some(env => env.id.toLowerCase() === id.toLowerCase() ||
-    path.basename(env.userDataDir || env.id).toLowerCase() === id.toLowerCase()) ||
-    profilesOf(store.DATA_DIR, [{ ...remote, id, userDataDir: id }])
-      .some(profile => profileDirectory(store.DATA_DIR, profile.relative));
-  const id = existing?.id || (idTaken(remote.id) ? 'env-' + randomUUID() : remote.id);
-  const record = { ...remote, id, userDataDir: existing?.userDataDir || path.join('data', 'profiles', id) };
-  let adjustedPort = null;
-  if (record.remotePortEnabled) {
-    const port = Number(record.remotePort);
-    const inUse = all.some(env => env.id !== id && env.remotePortEnabled && Number(env.remotePort) === port);
-    if (inUse || !Number.isInteger(port) || port < 1 || port > 65535 || !await store.isPortAvailable(port)) {
-      adjustedPort = record.remotePort = await store.getNextAvailablePort(existing?.id);
-    }
+async function mergeEnvironments(work, extracted, remotes) {
+  if (!Array.isArray(remotes) || !remotes.length) throw new Error('备份中没有可恢复的环境。');
+  const remoteNames = new Set();
+  for (const remote of remotes) {
+    if (remoteNames.has(remote.name)) throw new Error('批量备份包含重复的环境名称。');
+    remoteNames.add(remote.name);
   }
+  const all = store.loadAll();
+  const existingByName = new Map();
+  for (const env of all) {
+    if (!existingByName.has(env.name)) existingByName.set(env.name, env);
+  }
+  requireStopped(all.filter(env => remoteNames.has(env.name)));
+  const replacing = new Set(remotes.map(remote => existingByName.get(remote.name)?.id).filter(Boolean));
+  const usedPorts = new Set(all.filter(env => !replacing.has(env.id) && env.remotePortEnabled)
+    .map(env => Number(env.remotePort)).filter(port => Number.isInteger(port) && port > 0));
+  const reservedIds = new Set(all.map(env => env.id.toLowerCase()));
+  const records = [];
   const incoming = path.join(work, 'incoming');
   fs.mkdirSync(incoming);
-  const origins = profilesOf(store.DATA_DIR, [remote]);
-  const targets = profilesOf(store.DATA_DIR, [record]);
-  const changed = [];
-  for (const [index, profile] of targets.entries()) {
-    const source = profileDirectory(extracted, origins[index].relative);
-    if (!source) continue;
-    const live = profileDirectory(store.DATA_DIR, profile.relative);
-    const target = path.join(incoming, profile.relative);
-    fs.mkdirSync(target, { recursive: true });
-    if (live) copyTree(live, target, true);
-    // Chromium ignores --restore-last-session for an uninitialized profile.
-    await restoreCookies(profile, source, target, work, Boolean(live) || profile.core === 'chromium');
-    if (profile.core === 'chromium') {
-      const remoteDefault = path.join(source, 'Default');
-      const targetDefault = path.join(target, 'Default');
-      const remoteHistory = fs.existsSync(path.join(remoteDefault, 'History'));
-      if (remoteHistory) {
-        for (const name of [...HISTORY_FILES, 'History-shm']) fs.rmSync(path.join(targetDefault, name), { force: true });
-        for (const name of HISTORY_FILES) copyTree(path.join(remoteDefault, name), path.join(targetDefault, name));
-      }
-      if (live) copyChromiumTabs(live, target, true);
-      stageChromiumTabs(source, target);
-    } else {
-      const history = path.join(source, 'cloud-history.jsonl');
-      if (fs.existsSync(history)) {
-        fs.rmSync(path.join(target, 'cloud-history.jsonl'), { force: true });
-        copyTree(history, path.join(target, 'cloud-history.jsonl'));
-      }
+  const changed = new Set();
+  const adjustedPorts = [];
+  let missingPaths = 0;
+
+  let portCursor = 9222;
+  async function nextBatchPort() {
+    while (portCursor <= 65535) {
+      const candidate = portCursor++;
+      if (!usedPorts.has(candidate) && await store.isPortAvailable(candidate)) return candidate;
     }
-    changed.push(profile.relative);
+    throw new Error('没有可用于恢复环境的调试端口。');
   }
-  const merged = existing ? all.map(env => env.id === id ? record : env) : [...all, record];
+
+  for (const remote of remotes) {
+    const existing = existingByName.get(remote.name);
+    let id = existing?.id || remote.id;
+    if (!existing) {
+      const idTaken = candidate => reservedIds.has(candidate.toLowerCase()) ||
+        all.some(env => path.basename(env.userDataDir || env.id).toLowerCase() === candidate.toLowerCase()) ||
+        profilesOf(store.DATA_DIR, [{ ...remote, id: candidate, userDataDir: candidate }])
+          .some(profile => profileDirectory(store.DATA_DIR, profile.relative));
+      if (idTaken(id)) {
+        do { id = 'env-' + randomUUID(); } while (idTaken(id));
+      }
+      reservedIds.add(id.toLowerCase());
+    }
+    const record = { ...remote, id, userDataDir: existing?.userDataDir || path.join('data', 'profiles', id) };
+    let adjustedPort = null;
+    if (record.remotePortEnabled) {
+      const port = Number(record.remotePort);
+      if (usedPorts.has(port) || !Number.isInteger(port) || port < 1 || port > 65535 || !await store.isPortAvailable(port)) {
+        adjustedPort = record.remotePort = await nextBatchPort();
+      }
+      usedPorts.add(Number(record.remotePort));
+    }
+
+    const origins = profilesOf(store.DATA_DIR, [remote]);
+    const targets = profilesOf(store.DATA_DIR, [record]);
+    for (const [index, profile] of targets.entries()) {
+      const source = profileDirectory(extracted, origins[index].relative);
+      if (!source) continue;
+      const live = profileDirectory(store.DATA_DIR, profile.relative);
+      const target = path.join(incoming, profile.relative);
+      fs.mkdirSync(target, { recursive: true });
+      if (live) copyTree(live, target, true);
+      // Chromium ignores --restore-last-session for an uninitialized profile.
+      await restoreCookies(profile, source, target, work, Boolean(live) || profile.core === 'chromium');
+      if (profile.core === 'chromium') {
+        const remoteDefault = path.join(source, 'Default');
+        const targetDefault = path.join(target, 'Default');
+        const remoteHistory = fs.existsSync(path.join(remoteDefault, 'History'));
+        if (remoteHistory) {
+          for (const name of [...HISTORY_FILES, 'History-shm']) fs.rmSync(path.join(targetDefault, name), { force: true });
+          for (const name of HISTORY_FILES) copyTree(path.join(remoteDefault, name), path.join(targetDefault, name));
+        }
+        if (live) copyChromiumTabs(live, target, true);
+        stageChromiumTabs(source, target);
+      } else {
+        const history = path.join(source, 'cloud-history.jsonl');
+        if (fs.existsSync(history)) {
+          fs.rmSync(path.join(target, 'cloud-history.jsonl'), { force: true });
+          copyTree(history, path.join(target, 'cloud-history.jsonl'));
+        }
+      }
+      changed.add(profile.relative);
+    }
+    missingPaths += countMissingPaths([record]);
+    if (adjustedPort) adjustedPorts.push({ name: record.name, port: adjustedPort });
+    records.push({ record, existing, adjustedPort });
+  }
+
+  const mergedById = new Map(all.map(env => [env.id, env]));
+  for (const { record, existing } of records) {
+    if (existing) mergedById.set(existing.id, record);
+    else mergedById.set(record.id, record);
+  }
+  const merged = [...mergedById.values()];
   profilesOf(store.DATA_DIR, merged);
   writeJson(incoming, CONFIG[0], merged);
   writeJson(incoming, 'environments.bak.json', merged);
   applyStaged(store.DATA_DIR, work, [...changed, CONFIG[0], 'environments.bak.json']);
-  return { name: record.name, replaced: Boolean(existing), adjustedPort, missingPaths: countMissingPaths([record]) };
+  const restored = records.map(({ record, existing, adjustedPort }) => ({
+    name: record.name, replaced: Boolean(existing), adjustedPort,
+  }));
+  return {
+    restored,
+    addedCount: restored.filter(item => !item.replaced).length,
+    replacedCount: restored.filter(item => item.replaced).length,
+    adjustedPorts,
+    missingPaths,
+  };
+}
+
+async function mergeEnvironment(work, extracted, remote) {
+  const result = await mergeEnvironments(work, extracted, [remote]);
+  const restored = result.restored[0];
+  return {
+    name: restored.name,
+    replaced: restored.replaced,
+    adjustedPort: restored.adjustedPort,
+    missingPaths: result.missingPaths,
+  };
 }
 
 async function syncEnvironment(config, { id, revision }, approveOverwrite) {
@@ -596,6 +665,37 @@ async function syncEnvironment(config, { id, revision }, approveOverwrite) {
         archive.manifest.environmentCount !== item.snapshot.environmentCount ||
         archive.manifest.websiteData !== item.snapshot.websiteData) throw new Error('云端列表与备份内容不一致。');
     return mergeEnvironment(work, extracted, remote);
+  }, false);
+}
+
+async function syncSnapshot(config, revision, approveOverwrite) {
+  const { environments: catalog } = await listEnvironments(config);
+  const items = catalog.filter(item => item.snapshot.revision === revision && item.snapshot.scope === 'batch');
+  if (!items.length) throw new Error('找不到所选批量备份，请重新打开云端列表。');
+  const snapshot = items[0].snapshot;
+  if (items.length !== snapshot.environmentCount || new Set(items.map(item => item.id)).size !== items.length ||
+      items.some(item => item.snapshot.sha256 !== snapshot.sha256 || item.snapshot.size !== snapshot.size)) {
+    throw new Error('云端批量备份清单不完整，请刷新后重试。');
+  }
+  return withOfflineWorkspace(async work => {
+    const file = path.join(work, 'download.dt-sync.gz');
+    const extracted = path.join(work, 'extracted');
+    await receiveSnapshot(config, snapshot, file);
+    const archive = await readArchive(file, extracted);
+    if (archive.manifest.environmentCount !== snapshot.environmentCount || archive.manifest.websiteData !== snapshot.websiteData ||
+        archive.environments.length !== items.length) throw new Error('云端批量备份摘要与内容不一致。');
+    const catalogById = new Map(items.map(item => [item.id, item]));
+    for (const remote of archive.environments) {
+      const item = catalogById.get(remote.id);
+      if (!item || item.name !== remote.name || item.group !== (remote.group || '') || item.browserCore !== remote.browserCore) {
+        throw new Error('云端列表与批量备份内容不一致。');
+      }
+    }
+    const names = new Set(archive.environments.map(env => env.name));
+    const conflicts = store.loadAll().filter(env => names.has(env.name));
+    requireStopped(conflicts);
+    if (conflicts.length && !await approveOverwrite(conflicts.map(environmentSummary))) return null;
+    return mergeEnvironments(work, extracted, archive.environments);
   }, false);
 }
 
@@ -627,6 +727,12 @@ function inspectFile(file) {
   return withLocalFile(file, (_work, _extracted, environments) => environments.map(environmentSummary));
 }
 
+async function deleteSnapshot(config, revision) {
+  if (!REVISION.test(String(revision || ''))) throw new Error('无效的云端备份版本。');
+  const reply = await request(config, { method: 'DELETE' }, ENVIRONMENT_API + '/' + revision);
+  return reply.json().catch(() => ({ deleted: revision }));
+}
+
 function restoreFile(file, id, approveOverwrite) {
   return withLocalFile(file, async (work, extracted, environments) => {
     const remote = environments.find(env => env.id === id);
@@ -636,5 +742,17 @@ function restoreFile(file, id, approveOverwrite) {
   });
 }
 
+function restoreFileAll(file, approveOverwrite) {
+  return withLocalFile(file, async (work, extracted, environments) => {
+    if (!environments.length) throw new Error('此备份包内没有环境。');
+    const names = new Set(environments.map(env => env.name));
+    const conflicts = store.loadAll().filter(env => names.has(env.name));
+    requireStopped(conflicts);
+    if (conflicts.length && !await approveOverwrite(conflicts.map(environmentSummary))) return null;
+    return mergeEnvironments(work, extracted, environments);
+  });
+}
+
 module.exports = { normalizeConnection, settings, query, upload, download, restoreBackup, listBackups, backupDirectory,
-  localEnvironments, listEnvironments, uploadSelection, syncEnvironment, exportFile, inspectFile, restoreFile };
+  localEnvironments, listEnvironments, uploadSelection, syncEnvironment, syncSnapshot, deleteSnapshot,
+  exportFile, inspectFile, restoreFile, restoreFileAll };

@@ -3,8 +3,8 @@ const { app, session, WebContentsView } = require('electron');
 
 async function createFingerprintView({ profile, partitionPrefix = 'acc-', configureSession } = {}) {
   if (!app.isReady()) throw new Error('请在 app.whenReady() 之后创建指纹实例。');
-  if (!profile || !/^[a-zA-Z0-9_-]{1,128}$/.test(profile.id)) throw new Error('profile.id 必须是稳定的字母、数字、下划线或短横线标识。');
-  if (!/^[a-zA-Z0-9_-]*$/.test(partitionPrefix)) throw new Error('partitionPrefix 无效。');
+  if (!profile || typeof profile.id !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(profile.id)) throw new Error('profile.id 必须是稳定的字母、数字、下划线或短横线标识。');
+  if (typeof partitionPrefix !== 'string' || !/^[a-zA-Z0-9_-]*$/.test(partitionPrefix)) throw new Error('partitionPrefix 无效。');
   if (!profile.fp?.seed || !profile.fp.uaString || !Array.isArray(profile.fp.navigator?.languages)) throw new Error('需要完整的 profile.fp 指纹配置。');
   const ses = session.fromPartition(`persist:${partitionPrefix}${profile.id}`);
   if (typeof ses.setFingerprintConfig !== 'function') throw new Error('当前内核不支持指纹配置，请使用定制的 electron.exe。');

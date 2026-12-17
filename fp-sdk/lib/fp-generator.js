@@ -70,11 +70,11 @@ function generateFingerprint(geoHint = {}) {
   const templates = loadTemplates();
   const tpl = pick(seed, 'template', templates);
 
-  // UA 版本优先使用内核真实 Chromium 版本，Node CLI 环境回退到当前内核版本 152.0.7977.130
-  const chromeVer = process.versions.chrome || '152.0.7977.130';
+  // 管理器会传入独立 Chromium 内核版本；其他调用点沿用当前 Electron Chromium 版本。
+  const chromeVer = geoHint.chromeVersion || process.versions.chrome || '152.0.7977.130';
   // 当前内核的 Client Hints 固定报告实际 Chromium 版本。
   const availableFormats = [true, false].filter(reduced => buildWindowsChromeUa(chromeVer, reduced) !== geoHint.previousUa);
-  const reducedUa = !geoHint.randomizeUa || pick(seed, 'uaFormat', availableFormats);
+  const reducedUa = !geoHint.randomizeUa || (availableFormats.length ? pick(seed, 'uaFormat', availableFormats) : true);
 
   const cores = pick(seed, 'cores', tpl.cores);
   const memory = pick(seed, 'memory', tpl.memory);
@@ -82,7 +82,7 @@ function generateFingerprint(geoHint = {}) {
   const gpu = pick(seed, 'gpu', tpl.gpus);
 
   const language = geoHint.language || 'en-US';
-  const languages = language === 'en-US' ? ['en-US', 'en'] : [language, language.split('-')[0]];
+  const languages = language === 'en-US' ? ['en-US', 'en'] : [...new Set([language, language.split('-')[0]])];
 
   return {
     schemaVersion: 1,

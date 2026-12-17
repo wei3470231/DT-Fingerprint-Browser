@@ -1,5 +1,6 @@
 'use strict';
 
+const net = require('node:net');
 const { createSocks5AuthBridge } = require('./socks5-bridge');
 const { parseProxyString } = require('../manager/proxy-parser');
 const { DEFAULT_PROXY_BYPASS, proxyHostRules, buildRoutingPac, pacDataUrl } = require('./proxy-rules');
@@ -27,7 +28,12 @@ async function applyProxy(ses, proxyConfig, rotatingConfig) {
     stopRotatingProxy();
   }
 
-  const hasBaseProxy = Boolean(proxyConfig && proxyConfig.enabled && proxyConfig.host && proxyConfig.port);
+  const rawParsed = (proxyConfig?.enabled && !proxyConfig.host && !proxyConfig.port && proxyConfig.rawString)
+    ? parseProxyString(proxyConfig.rawString)
+    : null;
+  const resolvedHost = String(proxyConfig?.host || rawParsed?.host || '').trim().replace(/^\[|\]$/g, '');
+  const resolvedPort = String(proxyConfig?.port || rawParsed?.port || '').trim();
+  const hasBaseProxy = Boolean(proxyConfig && proxyConfig.enabled && resolvedHost && resolvedPort);
 
   // 既无基础代理，也未开启动态轮换代理池 -> 直连模式
   if (!hasBaseProxy && !rotatingEnabled) {
@@ -39,28 +45,18 @@ async function applyProxy(ses, proxyConfig, rotatingConfig) {
   let bridge = null;
   let effectiveEndpoint = 'DIRECT';
   let proto = 'socks5';
-  let host = '';
-  let port = '';
+  let host = resolvedHost;
+  let port = resolvedPort;
 
   if (hasBaseProxy) {
-    let type = proxyConfig.type || 'socks5';
-    host = proxyConfig.host;
-    port = proxyConfig.port;
-    let username = proxyConfig.username || '';
-    let password = proxyConfig.password || '';
+    const rawType = typeof proxyConfig.type === 'string' ? proxyConfig.type.trim().toLowerCase() : '';
+    const hasExplicitType = ['http', 'https', 'socks5'].includes(rawType);
+    const type = hasExplicitType ? (rawType === 'https' ? 'http' : rawType) : (rawParsed?.type || 'socks5');
+    const username = proxyConfig.username != null ? String(proxyConfig.username) : (rawParsed?.username || '');
+    const password = proxyConfig.password != null ? String(proxyConfig.password) : (rawParsed?.password || '');
 
-    if (proxyConfig.rawString) {
-      const parsed = parseProxyString(proxyConfig.rawString);
-      if (parsed) {
-        type = parsed.type;
-        host = parsed.host;
-        port = parsed.port;
-        username = parsed.username || username;
-        password = parsed.password || password;
-      }
-    }
-
-    proto = type.toLowerCase() === 'socks5' ? 'socks5' : 'http';
+    proto = type === 'socks5' ? 'socks5' : 'http';
+    const hostAuthority = net.isIP(host) === 6 ? `[${host}]` : host;
 
     // 如果是 SOCKS5 且包含密码认证，通过本地 Loopback Bridge 进行协议转换
     if (proto === 'socks5' && username) {
@@ -75,7 +71,7 @@ async function applyProxy(ses, proxyConfig, rotatingConfig) {
           activeBridge = bridge;
           activeBridgeKey = bridgeKey;
           effectiveEndpoint = `socks5://127.0.0.1:${bridge.port}`;
-          console.log(`[Proxy] SOCKS5 认证中转已就绪: 127.0.0.1:${bridge.port} -> ${host}:${port}`);
+          console.log(`[Proxy] SOCKS5 认证中转已就绪: 127.0.0.1:${bridge.port} -> ${hostAuthority}:${port}`);
         } catch (e) {
           console.error('[Proxy] 启动本地 SOCKS5 中转失败:', e.message);
           effectiveEndpoint = `http://127.0.0.1:${BLOCKED_PROXY_PORT}`;
@@ -83,7 +79,7 @@ async function applyProxy(ses, proxyConfig, rotatingConfig) {
       }
     } else {
       closeCurrentBridge();
-      effectiveEndpoint = `${proto}://${host}:${port}`;
+      effectiveEndpoint = `${proto}://${hostAuthority}:${port}`;
     }
   } else {
     closeCurrentBridge();
@@ -92,6 +88,7 @@ async function applyProxy(ses, proxyConfig, rotatingConfig) {
   // 2. 如果启用了目标域名动态轮换代理池，构建多路综合 PAC 脚本
   const pacEndpoint = effectiveEndpoint === 'DIRECT' ? 'DIRECT' :
     effectiveEndpoint.replace(/^socks5:\/\//, 'SOCKS5 ').replace(/^http:\/\//, 'PROXY ');
+  const bypassRules = proxyConfig?.bypass != null ? String(proxyConfig.bypass).trim() : DEFAULT_PROXY_BYPASS;
 
   if (rotatingEnabled) {
     const rules = rotatingConfig.rules?.trim();
@@ -101,7 +98,9 @@ async function applyProxy(ses, proxyConfig, rotatingConfig) {
       return bridge;
     }
     const ports = rotatingInfo?.ports || [];
-    const pac = buildCombinedPacScript(ports, rules, pacEndpoint, proxyConfig?.bypass);
+    const baseScope = hasBaseProxy ? (proxyConfig.scope || 'all') : 'all';
+    const baseRules = hasBaseProxy && baseScope === 'rules' ? (proxyConfig.rules || '') : '';
+    const pac = buildCombinedPacScript(ports, rules, pacEndpoint, bypassRules, { baseScope, baseRules });
     await setPacProxy(ses, pac);
     if (rotatingInfo) {
       console.log(`[Proxy] 动态轮换代理池已启用: 规则[${rules}]，节点[${rotatingInfo.count}]，端口[${ports.join(', ')}]`);
@@ -112,7 +111,8 @@ async function applyProxy(ses, proxyConfig, rotatingConfig) {
   }
 
   // 3. 原有逻辑：未开启动态代理池时的基础代理设置
-  const { scope = 'all', rules = '', bypass = DEFAULT_PROXY_BYPASS } = proxyConfig || {};
+  const { scope = 'all', rules = '' } = proxyConfig || {};
+  const bypass = bypassRules;
   if (scope === 'rules') {
     if (!proxyHostRules(rules).length) {
       await ses.setProxy({ mode: 'fixed_servers', proxyRules: `http://127.0.0.1:${BLOCKED_PROXY_PORT}` });

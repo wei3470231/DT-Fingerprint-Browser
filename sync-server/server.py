@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from ipaddress import ip_address
 from itertools import groupby
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -26,7 +27,7 @@ KEY = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 RESERVED = re.compile(r"(con|prn|aux|nul|com[0-9]|lpt[0-9])")
 REVISION = re.compile(r"[0-9a-f]{32}")
 ENVIRONMENTS = "/api/v2/environments"
-ADMIN_BACKUPS = re.compile(r"/admin/keys/(" + KEY.pattern + r")/backups(?:/(" + REVISION.pattern + r"))?/?")
+ADMIN_BACKUPS = re.compile(r"/admin/keys/(" + KEY.pattern + r")/backups(?:/(" + REVISION.pattern + r")(?:/(delete))?)?/?")
 HEADER_LIMIT = 8 * 1024**2
 ADMIN_STYLE = """
 body{font:16px system-ui;background:#f4f6fb;color:#172340;margin:0}
@@ -95,6 +96,7 @@ def metadata(row):
         "revision": row["revision"], "createdAt": row["created_at"],
         "size": row["size"], "sha256": row["sha256"],
         "environmentCount": row["environment_count"], "websiteData": bool(row["website_data"]),
+        "scope": row["scope"],
     }
 
 
@@ -111,7 +113,12 @@ def environment_html(row):
 
 
 def backup_filename(row):
-    name = row["name"] if row["scope"] == "environment" and row["name"] else "整套备份"
+    if row["scope"] == "environment" and row["name"]:
+        name = row["name"]
+    elif row["scope"] == "batch":
+        name = "批量备份"
+    else:
+        name = "整套备份"
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f\x7f]', "_", name).strip(" .")[:80] or "环境备份"
     return f'DT-{name}-{row["created_at"][:10]}-{row["revision"][:8]}.dt-sync.gz'
 
@@ -191,17 +198,27 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(error.status, {"error": str(error)})
         except (ConnectionError, TimeoutError):
             self.close_connection = True
+        except sqlite3.OperationalError as error:
+            logging.exception("Cloud snapshot storage operation failed")
+            if "no such table" in str(error).lower() or "no such column" in str(error).lower():
+                self.reply(503, {"error": "服务端数据库未初始化或已在运行期间删除。请重启同步服务，并在管理页重新添加同步密钥。"})
+            else:
+                self.reply(500, {"error": "服务端存储操作失败。"})
         except (OSError, sqlite3.Error):
+            logging.exception("Cloud snapshot storage operation failed")
             self.reply(500, {"error": "服务端存储操作失败。"})
 
     def do_GET(self):
         self.run_action(self.get_snapshot_or_admin)
 
     def do_POST(self):
-        self.run_action(self.manage_key)
+        self.run_action(self.handle_admin_post)
 
     def do_PUT(self):
         self.run_action(self.upload)
+
+    def do_DELETE(self):
+        self.run_action(self.delete_snapshot)
 
     def owner(self):
         key = self.headers.get("X-DT-Sync-Key", "")
@@ -248,7 +265,7 @@ class Handler(BaseHTTPRequestHandler):
 <tbody>{listing}</tbody></table></div>"""
         self.reply(status, admin_html("DT 云同步密钥", content), "text/html; charset=utf-8")
 
-    def admin_backups(self, key):
+    def admin_backups(self, key, status=200, message=""):
         self.local_admin()
         with closing(self.server.database()) as db:
             if not db.execute("SELECT 1 FROM sync_keys WHERE key = ?", (key,)).fetchone():
@@ -266,18 +283,77 @@ class Handler(BaseHTTPRequestHandler):
             elif header["scope"] == "legacy":
                 items = "".join(f"<li>{environment_html(row)}</li>" for row in environments)
                 details = f"<details><summary>{len(environments)} 个环境</summary><ul>{items}</ul></details>"
+            elif header["scope"] == "batch":
+                items = "".join(f"<li>{environment_html(row)}</li>" for row in environments)
+                details = f"<details><summary>{len(environments)} 个批量环境</summary><ul>{items}</ul></details>"
             else:
                 details = environment_html(environments[0])
-            kind = "整套备份" if header["scope"] == "legacy" else "环境备份"
+            kind = {"legacy": "整套备份", "batch": "批量环境备份"}.get(header["scope"], "环境备份")
             created = datetime.fromisoformat(header["created_at"]).strftime("%Y-%m-%d %H:%M:%S UTC")
             size = header["size"] / 1024**2
-            rows.append(f'<tr><td>{details}</td><td>{kind}</td><td>{created}</td><td class="size">{size:.2f} MiB</td>'
-                        f'<td class="action"><a href="{path}/{revision}">下载备份</a></td></tr>')
+            rows.append(
+                f'<tr><td>{details}</td><td>{kind}</td><td>{created}</td><td class="size">{size:.2f} MiB</td>'
+                f'<td class="action"><a href="{path}/{revision}">下载备份</a> '
+                f'<form method="post" action="{path}/{revision}/delete" style="display:inline;margin-left:8px" '
+                f'onsubmit="return confirm(\'确认删除此备份？此操作不可恢复。\')">'
+                f'<input type="hidden" name="token" value="{self.server.form_token}">'
+                f'<button type="submit" style="padding:3px 8px;color:#b91c1c">删除</button></form></td></tr>'
+            )
         listing = ("<div class=\"table-scroll\"><table><thead><tr><th>环境</th><th>备份类型</th><th>上传时间</th>"
                    "<th>大小</th><th>操作</th></tr></thead><tbody>" + "".join(rows) + "</tbody></table></div>"
                    if rows else "<p>这个密钥暂无备份。</p>")
-        content = f'<nav><a href="/admin">返回密钥列表</a></nav><h1>备份列表</h1><p>密钥 <code>{escape(key)}</code></p>{listing}'
-        self.reply(200, admin_html("DT 云同步备份", content), "text/html; charset=utf-8")
+        notice = f'<p role="status">{escape(message)}</p>' if message else ""
+        content = f'<nav><a href="/admin">返回密钥列表</a></nav><h1>备份列表</h1><p>密钥 <code>{escape(key)}</code></p>{notice}{listing}'
+        self.reply(status, admin_html("DT 云同步备份", content), "text/html; charset=utf-8")
+
+    def remove_snapshot_record(self, key, revision):
+        folder = self.server.key_dir(key)
+        with closing(self.server.database()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT sequence FROM snapshots WHERE key = ? AND revision = ?", (key, revision)).fetchone()
+            if not row:
+                return False
+            db.execute("DELETE FROM snapshot_environments WHERE snapshot_sequence = ?", (row["sequence"],))
+            db.execute("DELETE FROM snapshots WHERE sequence = ?", (row["sequence"],))
+        try:
+            (folder / (revision + ".dt-sync.gz")).unlink(missing_ok=True)
+        except OSError:
+            pass
+        return True
+
+    def delete_snapshot(self):
+        route = urlsplit(self.path).path
+        revision = None
+        if route.startswith("/api/v2/environments/"):
+            revision = route.removeprefix("/api/v2/environments/")
+        elif route.startswith("/api/v1/snapshots/"):
+            revision = route.removeprefix("/api/v1/snapshots/")
+        if not revision or not REVISION.fullmatch(revision):
+            raise RequestError(404, "没有此接口。")
+        key = self.owner()
+        if not self.remove_snapshot_record(key, revision):
+            raise RequestError(404, "未找到此快照。")
+        self.reply(200, {"deleted": revision})
+
+    def handle_admin_post(self):
+        route = urlsplit(self.path).path
+        if route == "/admin/keys":
+            self.manage_key()
+            return
+        admin = ADMIN_BACKUPS.fullmatch(route)
+        if admin and admin.group(2) and admin.group(3) == "delete":
+            self.local_admin()
+            try:
+                fields = parse_qs(self.rfile.read(self.body_length(4096)).decode("utf-8"))
+            except UnicodeError:
+                raise RequestError(400, "表单格式无效。") from None
+            if not secrets.compare_digest(fields.get("token", [""])[0].encode("utf-8"), self.server.form_token.encode()):
+                raise RequestError(403, "请刷新管理页后重试。")
+            key, revision = admin.group(1), admin.group(2)
+            removed = self.remove_snapshot_record(key, revision)
+            self.admin_backups(key, 200 if removed else 404, "已删除备份。" if removed else "未找到此备份。")
+            return
+        raise RequestError(404, "没有此接口。")
 
     def manage_key(self):
         if self.path != "/admin/keys":
@@ -308,7 +384,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         admin = ADMIN_BACKUPS.fullmatch(route)
         if admin:
-            key, revision = admin.groups()
+            key, revision, action = admin.groups()
+            if action:
+                raise RequestError(405, "请使用表单提交删除。")
             if revision:
                 self.local_admin()
                 self.send_snapshot(key, revision, attachment=True)
@@ -406,9 +484,11 @@ class Handler(BaseHTTPRequestHandler):
             raise RequestError(400, "环境数量无效。")
         size = self.body_length(self.server.max_bytes)
         website = int(self.headers.get("X-DT-Website-Data") == "1")
-        if selective and (count != "1" or website):
-            raise RequestError(400, "按环境上传需要一个环境的备份。")
+        environment_count = int(count)
+        if selective and (environment_count < 1 or website):
+            raise RequestError(400, "按环境上传需要至少一个环境且不能包含网站数据。")
         folder = self.server.key_dir(key)
+        folder.mkdir(parents=True, exist_ok=True)
         if not selective:
             with closing(self.server.database()) as db:
                 self.check_version(db, key, expected)
@@ -432,7 +512,7 @@ class Handler(BaseHTTPRequestHandler):
                 os.fsync(output.fileno())
             if digest.hexdigest() != checksum:
                 raise RequestError(422, "文件校验失败，云端版本仍可用。")
-            environments = read_environments(incoming, 1, website) if selective else []
+            environments = read_environments(incoming, environment_count, website) if selective else []
             with closing(self.server.database()) as db, db:
                 db.execute("BEGIN IMMEDIATE")
                 if not selective:
@@ -442,15 +522,19 @@ class Handler(BaseHTTPRequestHandler):
                     INSERT INTO snapshots(key, revision, created_at, size, sha256, environment_count, website_data, scope)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """, (key, revision, datetime.now(timezone.utc).isoformat(), size, checksum, int(count), website,
-                      "environment" if selective else "legacy"))
+                      ("batch" if environment_count > 1 else "environment") if selective else "legacy"))
                 row = db.execute("SELECT * FROM snapshots WHERE sequence = ?", (cursor.lastrowid,)).fetchone()
                 if selective:
                     index_environments(db, row["sequence"], environments)
-                    old = db.execute("""
-                        SELECT s.sequence, s.revision FROM snapshots s JOIN snapshot_environments e
-                        ON e.snapshot_sequence = s.sequence WHERE s.key = ? AND s.scope = 'environment' AND e.name = ?
-                        ORDER BY s.sequence DESC LIMIT -1 OFFSET 4
-                    """, (key, environments[0][0])).fetchall()
+                    if environment_count > 1:
+                        old = db.execute("""SELECT sequence, revision FROM snapshots WHERE key = ? AND scope = 'batch'
+                                            ORDER BY sequence DESC LIMIT -1 OFFSET 4""", (key,)).fetchall()
+                    else:
+                        old = db.execute("""
+                            SELECT s.sequence, s.revision FROM snapshots s JOIN snapshot_environments e
+                            ON e.snapshot_sequence = s.sequence WHERE s.key = ? AND s.scope = 'environment' AND e.name = ?
+                            ORDER BY s.sequence DESC LIMIT -1 OFFSET 4
+                        """, (key, environments[0][0])).fetchall()
                 else:
                     old = db.execute("""SELECT sequence, revision FROM snapshots WHERE key = ? AND scope = 'legacy'
                                         ORDER BY sequence DESC LIMIT -1 OFFSET 4""", (key,)).fetchall()

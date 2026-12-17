@@ -4,8 +4,8 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyVersion("3.1.1.0")]
-[assembly: System.Reflection.AssemblyFileVersion("3.1.1.0")]
+[assembly: System.Reflection.AssemblyVersion("3.2.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("3.2.0.0")]
 
 namespace BitFPManager
 {
@@ -85,6 +85,51 @@ namespace BitFPManager
             return installed;
         }
 
+        static string QuoteArgument(string arg)
+        {
+            if (arg == null) return "\"\"";
+            if (arg.Length == 0) return "\"\"";
+            bool needsQuotes = false;
+            foreach (char c in arg)
+            {
+                if (char.IsWhiteSpace(c) || c == '"' || c == ';')
+                {
+                    needsQuotes = true;
+                    break;
+                }
+            }
+            if (!needsQuotes) return arg;
+
+            var sb = new System.Text.StringBuilder();
+            sb.Append('"');
+            int backslashes = 0;
+            foreach (char c in arg)
+            {
+                if (c == '\\')
+                {
+                    backslashes++;
+                }
+                else if (c == '"')
+                {
+                    sb.Append('\\', backslashes * 2 + 1);
+                    sb.Append('"');
+                    backslashes = 0;
+                }
+                else
+                {
+                    if (backslashes > 0)
+                    {
+                        sb.Append('\\', backslashes);
+                        backslashes = 0;
+                    }
+                    sb.Append(c);
+                }
+            }
+            if (backslashes > 0) sb.Append('\\', backslashes * 2);
+            sb.Append('"');
+            return sb.ToString();
+        }
+
         [STAThread]
         static void Main(string[] args)
         {
@@ -96,19 +141,14 @@ namespace BitFPManager
 
             bool isAsarMode = File.Exists(asarPath) && !File.Exists(guiScript);
 
-            // 格式化命令行参数
-            string formattedArgs = "";
+            // 格式化命令行参数（严格遵循 Windows CommandLineToArgvW 转义并保留空串参数）
+            var argBuilder = new System.Text.StringBuilder();
             foreach (string a in args)
             {
-                if (a.Contains(" ") || a.Contains(";"))
-                {
-                    formattedArgs += " \"" + a.Replace("\"", "\\\"") + "\"";
-                }
-                else
-                {
-                    formattedArgs += " " + a;
-                }
+                argBuilder.Append(' ');
+                argBuilder.Append(QuoteArgument(a));
             }
+            string formattedArgs = argBuilder.ToString();
 
             // 获取当前可执行文件名 (例如 DT - 指纹浏览器.exe 或 DT-CLI.exe)
             string exeName = "";

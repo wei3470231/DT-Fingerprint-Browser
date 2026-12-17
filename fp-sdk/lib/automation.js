@@ -92,21 +92,30 @@ class AutomationManager extends EventEmitter {
     if (!targets.length || targets.some(id => !script.profileIds.includes(id))) throw new Error('目标实例不在脚本授权范围。');
     return Promise.all(targets.map(profileId => this.runOne(copy(script), profileId, source)));
   }
+  getSession(profileId) {
+    const view = this.views.get(profileId);
+    return view && !view.webContents.isDestroyed() ? view.webContents.session : null;
+  }
   async runOne(script, profileId, source) {
     const wc = this.views.get(profileId)?.webContents;
-    const base = { kind: 'script', scriptId: script.id, name: script.name, profileId, source, url: wc?.getURL() || '' };
-    if (!wc || wc.isDestroyed()) return this.log({ ...base, status: 'error', error: '实例未运行。' });
+    const alive = Boolean(wc && !wc.isDestroyed());
+    const base = { kind: 'script', scriptId: script.id, name: script.name, profileId, source, url: alive ? wc.getURL() : '' };
+    if (!alive) return this.log({ ...base, status: 'error', error: '实例未运行。' });
     if (!matchesURL(base.url, script.matches)) return this.log({ ...base, status: 'skipped', error: '当前网址不匹配脚本规则。' });
     if (this.busy.has(profileId)) return this.log({ ...base, status: 'skipped', error: '该实例仍有脚本执行中；超时后可刷新页面解除。' });
     const token = {}; this.busy.set(profileId, token);
     const code = `(async () => {
       const lines = [];
-      const pack = (value, limit = 16000) => { const seen = new WeakSet(); try {
-        const text = JSON.stringify(value, (_key, item) => {
+      const pack = (value, limit = 16000) => { const stack = []; try {
+        const text = JSON.stringify(value, function(_key, item) {
           if (typeof item === 'bigint') return String(item) + 'n';
           if (typeof item === 'function') return '[Function]';
           if (item instanceof Error) return {name:item.name,message:item.message,stack:item.stack};
-          if (item && typeof item === 'object') { if (seen.has(item)) return '[Circular]'; seen.add(item); }
+          if (item && typeof item === 'object') {
+            while (stack.length && stack[stack.length - 1] !== this) stack.pop();
+            if (stack.includes(item)) return '[Circular]';
+            stack.push(item);
+          }
           return item;
         }); return text === undefined ? '[undefined]' : text.length > limit ? text.slice(0,limit) + '…[truncated]' : JSON.parse(text);
       } catch(error) { return '[Unserializable: ' + error.message + ']'; } };
@@ -143,10 +152,13 @@ class AutomationManager extends EventEmitter {
   }
   detach(profileId) {
     const binding = this.bindings.get(profileId);
-    if (binding) {
+    if (binding && !binding.wc.isDestroyed()) {
       binding.wc.removeListener('did-start-navigation', binding.navigate); binding.wc.removeListener('did-finish-load', binding.loaded); binding.wc.removeListener('destroyed', binding.destroyed);
     }
     this.bindings.delete(profileId); this.views.delete(profileId); this.busy.delete(profileId);
+    for (const key of [...this.loaded.keys()]) {
+      if (key.endsWith(`:${profileId}`)) this.loaded.delete(key);
+    }
     for (const [key, popup] of this.popups) if (key.endsWith(`:${profileId}`)) { if (!popup.isDestroyed()) popup.destroy(); this.popups.delete(key); }
   }
   async importExtension(directory, profileIds) {
@@ -170,7 +182,9 @@ class AutomationManager extends EventEmitter {
     };
     visit(root);
     const id = crypto.randomUUID(), managed = path.join(this.root, 'extensions', id);
-    if (managed.toLowerCase().startsWith(root.toLowerCase() + path.sep)) throw new Error('扩展源目录不能包含托管扩展目录。');
+    const managedReal = path.join(fs.existsSync(this.root) ? fs.realpathSync(this.root) : path.resolve(this.root), 'extensions', id);
+    const rel = path.relative(root, managedReal);
+    if (!rel || (!rel.startsWith('..') && !path.isAbsolute(rel))) throw new Error('扩展源目录不能包含托管扩展目录。');
     fs.mkdirSync(path.dirname(managed), { recursive: true });
     fs.cpSync(root, managed, { recursive: true, dereference: false });
     const ext = { id, name: manifest.name, version: manifest.version, manifestVersion: manifest.manifest_version,
@@ -201,7 +215,11 @@ class AutomationManager extends EventEmitter {
         }
         if (!ready && !this.closed) throw new Error('MV2 常驻后台页未在 5 秒内完成加载，请查看扩展资源并重新启用。');
       }
-      if (this.closed) { ses.extensions.removeExtension(native.id); return; }
+      if (this.closed || this.views.get(profileId) !== view || view.webContents.isDestroyed() ||
+          !this.data.extensions.some(item => item.id === ext.id && item.profileIds.includes(profileId))) {
+        ses.extensions.removeExtension(native.id);
+        return;
+      }
       this.loaded.set(key, { status: 'loaded', runtimeId: native.id });
       this.log({kind:'extension', extensionId:ext.id, profileId, status:'loaded', name:ext.name, runtimeId:native.id});
     } catch (error) {
@@ -231,7 +249,7 @@ class AutomationManager extends EventEmitter {
   unloadExtensionFor(ext, profileId) {
     const key = `${ext.id}:${profileId}`, state = this.loaded.get(key), popup = this.popups.get(key);
     if (popup && !popup.isDestroyed()) popup.destroy(); this.popups.delete(key);
-    const ses = this.views.get(profileId)?.webContents.session;
+    const ses = this.getSession(profileId);
     if (state?.runtimeId && ses) ses.extensions.removeExtension(state.runtimeId);
     this.loaded.set(key, { status:'disabled' }); this.changed();
   }
@@ -252,8 +270,10 @@ class AutomationManager extends EventEmitter {
     if (!resource || typeof resource !== 'string') throw new Error('此扩展未声明 default_popup。');
     const url = new URL(resource, `chrome-extension://${state.runtimeId}/`);
     if (url.protocol !== 'chrome-extension:' || url.hostname !== state.runtimeId) throw new Error('扩展弹窗路径无效。');
+    const ses = this.getSession(profileId);
+    if (!ses) throw new Error('实例未运行。');
     const popup = new BrowserWindow({ width:460, height:600, show, parent, title:`${ext.name} · ${profileId}`, autoHideMenuBar:true,
-      webPreferences:{session:this.views.get(profileId).webContents.session, sandbox:true, contextIsolation:true, nodeIntegration:false} });
+      webPreferences:{session:ses, sandbox:true, contextIsolation:true, nodeIntegration:false} });
     popup.webContents.setWindowOpenHandler(() => ({action:'deny'}));
     popup.webContents.on('will-navigate', (event, target) => { if (!target.startsWith(`chrome-extension://${state.runtimeId}/`)) event.preventDefault(); });
     this.popups.set(key, popup); popup.on('closed', () => this.popups.delete(key));
@@ -262,7 +282,7 @@ class AutomationManager extends EventEmitter {
   diagnoseExtension(id, profileId) {
     const ext = this.data.extensions.find(item => item.id === id), state = this.loaded.get(`${id}:${profileId}`);
     if (!ext) throw new Error('扩展不存在。');
-    const ses = this.views.get(profileId)?.webContents.session;
+    const ses = this.getSession(profileId);
     const backgroundPages = state?.runtimeId ? webContents.getAllWebContents().filter(wc => !wc.isDestroyed() && wc.session === ses && wc.getURL().startsWith(`chrome-extension://${state.runtimeId}/`)).map(wc => ({type:wc.getType(),url:wc.getURL()})) : [];
     return copy({ extension:ext, runtime:state || {status:'disabled'}, backgroundPages, serviceWorkers:ses ? ses.serviceWorkers.getAllRunning() : {},
       checks:{load:state?.status || 'disabled',contentScript:'not-tested',backgroundMessaging:'not-tested',popup:'not-tested',storage:'not-tested'},
