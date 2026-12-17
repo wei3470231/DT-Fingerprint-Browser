@@ -199,11 +199,34 @@ app.whenReady().then(async () => {
         const modalNotes = document.getElementById('formNotes').value;
         document.getElementById('envModal').classList.remove('show');
 
-        // Verify cloud local list virtualizes and cleans up DOM nodes on close
+        // Verify cloud local list virtualizes, group upload mode filters strictly by group & cleans up DOM nodes on close
         const domBeforeCloud = document.getElementsByTagName('*').length;
         document.getElementById('cloudUploadPanel').open = true;
         await refreshCloudLocalEnvironments();
         const cloudRenderedItems = document.querySelectorAll('#cloudLocalEnvironments label').length;
+
+        // Verify switching to "按分组上传" hides search, shows group selector, and filters list to ONLY that group
+        const modeSelect = document.getElementById('cloudUploadMode');
+        const groupSelect = document.getElementById('cloudUploadGroup');
+        modeSelect.value = 'group';
+        modeSelect.dispatchEvent(new Event('change'));
+        const groupWrapVisible = getComputedStyle(document.getElementById('cloudUploadGroupWrap')).display !== 'none';
+        const searchWrapHidden = getComputedStyle(document.getElementById('cloudLocalSearchWrap')).display === 'none';
+        const firstGroupName = groupSelect.value;
+        const firstGroupCount = cloudFilteredLocal.length;
+        const allMatchFirstGroup = cloudFilteredLocal.every(e => ((e.group || '').trim() || '默认分组') === firstGroupName);
+
+        groupSelect.selectedIndex = Math.min(1, groupSelect.options.length - 1);
+        groupSelect.dispatchEvent(new Event('change'));
+        const secondGroupName = groupSelect.value;
+        const secondGroupFirstText = document.querySelector('#cloudLocalEnvironments label')?.textContent || '';
+        const allMatchSecondGroup = cloudFilteredLocal.every(e => ((e.group || '').trim() || '默认分组') === secondGroupName);
+
+        // Switch back to individual mode and confirm group selector hides properly
+        modeSelect.value = 'individual';
+        modeSelect.dispatchEvent(new Event('change'));
+        const groupWrapHiddenBack = getComputedStyle(document.getElementById('cloudUploadGroupWrap')).display === 'none';
+
         closeThemeModal();
         const domAfterClose = document.getElementsByTagName('*').length;
 
@@ -228,6 +251,14 @@ app.whenReady().then(async () => {
           modalNotes,
           domBeforeCloud,
           cloudRenderedItems,
+          groupWrapVisible,
+          searchWrapHidden,
+          firstGroupCount,
+          allMatchFirstGroup,
+          secondGroupName,
+          secondGroupFirstText,
+          allMatchSecondGroup,
+          groupWrapHiddenBack,
           domAfterClose,
           renderTableJsMs
         };
@@ -244,6 +275,13 @@ app.whenReady().then(async () => {
     assert.equal(check.modalUrl, 'https://example0.test/');
     assert.equal(check.modalNotes, 'updated-note');
     assert.ok(check.cloudRenderedItems > 0 && check.cloudRenderedItems < 50, `Cloud local list must virtualize, got ${check.cloudRenderedItems}`);
+    assert.equal(check.groupWrapVisible, true, 'Group selector must be visible in group upload mode');
+    assert.equal(check.searchWrapHidden, true, 'Search box must be hidden via [hidden] in group upload mode');
+    assert.equal(check.firstGroupCount, ENV_COUNT / GROUP_COUNT, 'Group upload mode must filter strictly to selected group');
+    assert.equal(check.allMatchFirstGroup, true, 'Every filtered row must belong to selected group 1');
+    assert.equal(check.allMatchSecondGroup, true, 'Every filtered row must belong to selected group 2');
+    assert.ok(check.secondGroupFirstText.includes(check.secondGroupName), 'Rendered group preview must update when switching groups');
+    assert.equal(check.groupWrapHiddenBack, true, 'Group selector must hide when switching back to individual mode');
     assert.ok(check.domAfterClose <= check.domBeforeCloud + 50, 'Closing settings modal must release cloud list DOM nodes');
     assert.ok(check.jumpJsMs < 30, `Scroll jump JS must be fast (<30ms), got ${check.jumpJsMs.toFixed(1)}ms`);
     assert.ok(check.checkAllJsMs < 30, `checkAll JS must be fast (<30ms), got ${check.checkAllJsMs.toFixed(1)}ms`);

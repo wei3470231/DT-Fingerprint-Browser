@@ -984,12 +984,13 @@
       color: var(--accent);
     }
 
+    [hidden] { display: none !important; }
+
     /* 模态框 Modal */
     .modal-overlay {
       position: fixed;
       top: 0; left: 0; right: 0; bottom: 0;
-      background: rgba(0, 0, 0, 0.7);
-      backdrop-filter: blur(4px);
+      background: rgba(0, 0, 0, 0.62);
       display: none;
       align-items: center;
       justify-content: center;
@@ -1007,6 +1008,7 @@
       box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
       overflow: hidden;
       color: var(--text-main);
+      contain: layout style;
     }
     .modal-header {
       padding: 16px 20px;
@@ -1594,9 +1596,10 @@
                 </div>
               </div>
               <div id="cloudUploadSelection" style="display:grid; gap:6px;">
-                <div style="display:flex; align-items:center; justify-content:space-between; font-size:12px;">
-                  <label style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;"><input id="cloudSelectAll" type="checkbox"> 全选当前列表</label>
-                  <span id="cloudSelectedBadge" style="color:var(--text-muted);">已选 0 个环境</span>
+                <div style="display:flex; align-items:center; justify-content:space-between; font-size:12px; gap:8px;">
+                  <label id="cloudSelectAllWrap" style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;"><input id="cloudSelectAll" type="checkbox"> 全选当前列表</label>
+                  <span id="cloudGroupPreviewHint" hidden style="color:var(--accent); font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></span>
+                  <span id="cloudSelectedBadge" style="color:var(--text-muted); flex-shrink:0;">已选 0 个环境</span>
                 </div>
                 <div id="cloudLocalEnvironments" style="max-height:156px; overflow:auto; border:1px solid var(--border-sub); border-radius:6px; background:var(--bg-input); padding:4px 8px;"></div>
               </div>
@@ -4027,115 +4030,80 @@
 
     let pendingManagerTheme = currentManagerTheme;
     let pendingBrowserTheme = 'dark';
+    let themePalettesInitialized = false;
+    let initialAutoStartState = { loaded: false, enabled: false, silent: false };
+    let autoStartDirty = false;
+    let systemStatusGeneration = 0;
 
-    function createThemeCard(item, selectedKey, onSelect) {
-      const card = document.createElement('div');
-      card.className = 'theme-card' + (item.key === selectedKey ? ' active' : '');
-      card.innerHTML = `
-        <div class="theme-card-dot" style="background: ${item.color};"></div>
-        <div class="theme-card-info">
-          <div class="theme-card-title">${item.name}</div>
-          <div class="theme-card-desc">${item.desc}</div>
-        </div>
-      `;
-      card.addEventListener('click', () => onSelect(item.key));
-      return card;
+    function buildThemePaletteGrid(container, role) {
+      const sections = [
+        { category: 'classic', label: '● 经典配色体系 (深色 / 浅色)', margin: '2px 0' },
+        { category: 'light', label: '● 舒缓柔和彩色体系 (赤橙黄绿青蓝紫 · 浅)', margin: '8px 0 2px 0' },
+        { category: 'dark', label: '● 醇厚深沉深彩体系 (赤橙黄绿青蓝紫 · 深)', margin: '8px 0 2px 0' }
+      ];
+      const frag = document.createDocumentFragment();
+      for (const sec of sections) {
+        const title = document.createElement('div');
+        title.style.cssText = `grid-column: 1 / -1; font-size: 11px; font-weight: 700; color: var(--text-muted); margin: ${sec.margin};`;
+        title.textContent = sec.label;
+        frag.appendChild(title);
+        for (const item of THEME_OPTIONS) {
+          if (item.category !== sec.category) continue;
+          const card = document.createElement('div');
+          card.className = 'theme-card';
+          card.dataset.themeKey = item.key;
+          card.dataset.themeRole = role;
+          card.innerHTML = `
+            <div class="theme-card-dot" style="background: ${item.color};"></div>
+            <div class="theme-card-info">
+              <div class="theme-card-title">${item.name}</div>
+              <div class="theme-card-desc">${item.desc}</div>
+            </div>
+          `;
+          frag.appendChild(card);
+        }
+      }
+      container.replaceChildren(frag);
+    }
+
+    function syncThemePaletteSelection() {
+      for (const card of managerThemePalette.querySelectorAll('.theme-card')) {
+        card.classList.toggle('active', card.dataset.themeKey === pendingManagerTheme);
+      }
+      for (const card of browserThemePalette.querySelectorAll('.theme-card')) {
+        card.classList.toggle('active', card.dataset.themeKey === pendingBrowserTheme);
+      }
     }
 
     function renderThemePalettes() {
-      // 渲染管理器色板
-      managerThemePalette.innerHTML = '';
-      
-      // 1. 经典双色 (深色 / 浅色)
-      const mgrClassicTitle = document.createElement('div');
-      mgrClassicTitle.style.cssText = 'grid-column: 1 / -1; font-size: 11px; font-weight: 700; color: var(--text-muted); margin: 2px 0;';
-      mgrClassicTitle.textContent = '● 经典配色体系 (深色 / 浅色)';
-      managerThemePalette.appendChild(mgrClassicTitle);
-      
-      THEME_OPTIONS.filter(i => i.category === 'classic').forEach(item => {
-        managerThemePalette.appendChild(createThemeCard(item, pendingManagerTheme, (key) => {
-          pendingManagerTheme = key;
-          document.documentElement.setAttribute('data-theme', key);
-          themeSelect.value = key;
-          updateThemeColorDot(key);
-          renderThemePalettes();
-        }));
-      });
-
-      // 2. 舒缓柔和彩色 (赤橙黄绿青蓝紫)
-      const mgrLightTitle = document.createElement('div');
-      mgrLightTitle.style.cssText = 'grid-column: 1 / -1; font-size: 11px; font-weight: 700; color: var(--text-muted); margin: 8px 0 2px 0;';
-      mgrLightTitle.textContent = '● 舒缓柔和彩色体系 (赤橙黄绿青蓝紫 · 浅)';
-      managerThemePalette.appendChild(mgrLightTitle);
-      
-      THEME_OPTIONS.filter(i => i.category === 'light').forEach(item => {
-        managerThemePalette.appendChild(createThemeCard(item, pendingManagerTheme, (key) => {
-          pendingManagerTheme = key;
-          document.documentElement.setAttribute('data-theme', key);
-          themeSelect.value = key;
-          updateThemeColorDot(key);
-          renderThemePalettes();
-        }));
-      });
-
-      // 3. 醇厚深沉深彩 (赤橙黄绿青蓝紫)
-      const mgrDarkTitle = document.createElement('div');
-      mgrDarkTitle.style.cssText = 'grid-column: 1 / -1; font-size: 11px; font-weight: 700; color: var(--text-muted); margin: 8px 0 2px 0;';
-      mgrDarkTitle.textContent = '● 醇厚深沉深彩体系 (赤橙黄绿青蓝紫 · 深)';
-      managerThemePalette.appendChild(mgrDarkTitle);
-
-      THEME_OPTIONS.filter(i => i.category === 'dark').forEach(item => {
-        managerThemePalette.appendChild(createThemeCard(item, pendingManagerTheme, (key) => {
-          pendingManagerTheme = key;
-          document.documentElement.setAttribute('data-theme', key);
-          themeSelect.value = key;
-          updateThemeColorDot(key);
-          renderThemePalettes();
-        }));
-      });
-
-      // 渲染浏览器色板
-      browserThemePalette.innerHTML = '';
-
-      // 1. 经典双色
-      const brwClassicTitle = document.createElement('div');
-      brwClassicTitle.style.cssText = 'grid-column: 1 / -1; font-size: 11px; font-weight: 700; color: var(--text-muted); margin: 2px 0;';
-      brwClassicTitle.textContent = '● 经典配色体系 (深色 / 浅色)';
-      browserThemePalette.appendChild(brwClassicTitle);
-
-      THEME_OPTIONS.filter(i => i.category === 'classic').forEach(item => {
-        browserThemePalette.appendChild(createThemeCard(item, pendingBrowserTheme, (key) => {
-          pendingBrowserTheme = key;
-          renderThemePalettes();
-        }));
-      });
-
-      // 2. 舒缓柔和彩色
-      const brwLightTitle = document.createElement('div');
-      brwLightTitle.style.cssText = 'grid-column: 1 / -1; font-size: 11px; font-weight: 700; color: var(--text-muted); margin: 8px 0 2px 0;';
-      brwLightTitle.textContent = '● 舒缓柔和彩色体系 (赤橙黄绿青蓝紫 · 浅)';
-      browserThemePalette.appendChild(brwLightTitle);
-
-      THEME_OPTIONS.filter(i => i.category === 'light').forEach(item => {
-        browserThemePalette.appendChild(createThemeCard(item, pendingBrowserTheme, (key) => {
-          pendingBrowserTheme = key;
-          renderThemePalettes();
-        }));
-      });
-
-      // 3. 醇厚深沉深彩
-      const brwDarkTitle = document.createElement('div');
-      brwDarkTitle.style.cssText = 'grid-column: 1 / -1; font-size: 11px; font-weight: 700; color: var(--text-muted); margin: 8px 0 2px 0;';
-      brwDarkTitle.textContent = '● 醇厚深沉深彩体系 (赤橙黄绿青蓝紫 · 深)';
-      browserThemePalette.appendChild(brwDarkTitle);
-
-      THEME_OPTIONS.filter(i => i.category === 'dark').forEach(item => {
-        browserThemePalette.appendChild(createThemeCard(item, pendingBrowserTheme, (key) => {
-          pendingBrowserTheme = key;
-          renderThemePalettes();
-        }));
-      });
+      if (!themePalettesInitialized) {
+        themePalettesInitialized = true;
+        buildThemePaletteGrid(managerThemePalette, 'manager');
+        buildThemePaletteGrid(browserThemePalette, 'browser');
+      }
+      syncThemePaletteSelection();
     }
+
+    managerThemePalette.addEventListener('click', (e) => {
+      const card = e.target.closest('.theme-card');
+      if (!card || !card.dataset.themeKey) return;
+      const key = card.dataset.themeKey;
+      if (pendingManagerTheme === key) return;
+      pendingManagerTheme = key;
+      document.documentElement.setAttribute('data-theme', key);
+      themeSelect.value = key;
+      updateThemeColorDot(key);
+      syncThemePaletteSelection();
+    });
+
+    browserThemePalette.addEventListener('click', (e) => {
+      const card = e.target.closest('.theme-card');
+      if (!card || !card.dataset.themeKey) return;
+      const key = card.dataset.themeKey;
+      if (pendingBrowserTheme === key) return;
+      pendingBrowserTheme = key;
+      syncThemePaletteSelection();
+    });
 
     // 系统设置与环境变量 DOM
     const chkAutoStart = document.getElementById('chkAutoStart');
@@ -4147,26 +4115,30 @@
     let isCurrentInPath = false;
 
     async function refreshSystemStatus() {
+      const gen = ++systemStatusGeneration;
       try {
-        const autoStart = await ipcRenderer.invoke('get-autostart');
-        chkAutoStart.checked = Boolean(autoStart.enabled);
-        chkAutoStartSilent.checked = Boolean(autoStart.silent);
-        chkAutoStartSilent.disabled = !autoStart.enabled;
+        const { autoStart, pathStatus } = await ipcRenderer.invoke('get-system-status');
+        if (gen !== systemStatusGeneration) return;
 
-        if (autoStart.enabled) {
+        const enabled = Boolean(autoStart?.enabled);
+        const silent = Boolean(autoStart?.silent);
+        initialAutoStartState = { loaded: true, enabled, silent };
+        chkAutoStart.disabled = false;
+        if (!autoStartDirty) {
+          chkAutoStart.checked = enabled;
+          chkAutoStartSilent.checked = silent;
+          chkAutoStartSilent.disabled = !enabled;
+        }
+
+        if (enabled) {
           autoStartStatusBadge.className = 'status-badge running';
-          autoStartStatusBadge.innerHTML = `${icon('check-circle', { color: '#10b981', size: 13 })} ${autoStart.silent ? '已启用 (静默常驻托盘)' : '已启用 (正常窗口)'}`;
+          autoStartStatusBadge.innerHTML = `${icon('check-circle', { color: '#10b981', size: 13 })} ${silent ? '已启用 (静默常驻托盘)' : '已启用 (正常窗口)'}`;
         } else {
           autoStartStatusBadge.className = 'status-badge stopped';
           autoStartStatusBadge.innerHTML = `${icon('circle-dot', { color: '#94a3b8', size: 13 })} 未启用`;
         }
-      } catch (err) {
-        autoStartStatusBadge.textContent = '检测失败';
-      }
 
-      try {
-        const pathStatus = await ipcRenderer.invoke('get-path-status');
-        isCurrentInPath = Boolean(pathStatus.inPath);
+        isCurrentInPath = Boolean(pathStatus?.inPath);
         if (isCurrentInPath) {
           pathEnvStatusBadge.className = 'status-badge running';
           pathEnvStatusBadge.innerHTML = `${icon('check-circle', { color: '#10b981', size: 13 })} 已添加到用户 PATH 环境变量`;
@@ -4179,12 +4151,19 @@
           btnTogglePathEnv.innerHTML = `${icon('plus', { size: 13 })} 添加到系统环境变量`;
         }
       } catch (err) {
+        if (gen !== systemStatusGeneration) return;
+        chkAutoStart.disabled = false;
+        autoStartStatusBadge.textContent = '检测失败';
         pathEnvStatusBadge.textContent = '检测失败';
       }
     }
 
     chkAutoStart.addEventListener('change', () => {
+      autoStartDirty = true;
       chkAutoStartSilent.disabled = !chkAutoStart.checked;
+    });
+    chkAutoStartSilent.addEventListener('change', () => {
+      autoStartDirty = true;
     });
 
     btnTogglePathEnv.addEventListener('click', async () => {
@@ -4231,6 +4210,8 @@
     const cloudLocalSearchWrap = document.getElementById('cloudLocalSearchWrap');
     const cloudLocalSearch = document.getElementById('cloudLocalSearch');
     const cloudSelectedBadge = document.getElementById('cloudSelectedBadge');
+    const cloudSelectAllWrap = document.getElementById('cloudSelectAllWrap');
+    const cloudGroupPreviewHint = document.getElementById('cloudGroupPreviewHint');
     const cloudGroup = document.getElementById('cloudUploadGroup');
     const cloudSelectAll = document.getElementById('cloudSelectAll');
     const cloudLocalList = document.getElementById('cloudLocalEnvironments');
@@ -4269,20 +4250,36 @@
     }
 
     async function openThemeModal() {
-      try {
-        const settings = await ipcRenderer.invoke('get-settings');
-        chkConfirmRandomFingerprint.checked = settings.confirmRandomFingerprint !== false;
-        pendingManagerTheme = normalizeThemeName(settings.managerTheme || currentManagerTheme);
-        pendingBrowserTheme = normalizeThemeName(settings.browserTheme || 'blue');
-      } catch {
-        chkConfirmRandomFingerprint.checked = true;
-        pendingManagerTheme = currentManagerTheme;
-        pendingBrowserTheme = 'blue';
-      }
+      // 立即弹出设置窗口，避免因读取 Windows 注册表或字体目录阻塞界面响应
+      initialAutoStartState = { loaded: false, enabled: chkAutoStart.checked, silent: chkAutoStartSilent.checked };
+      autoStartDirty = false;
+      chkAutoStart.disabled = true;
+      chkAutoStartSilent.disabled = true;
+      chkConfirmRandomFingerprint.checked = confirmRandomFingerprint;
+      pendingManagerTheme = currentManagerTheme;
       renderThemePalettes();
-      await refreshSystemStatus();
-      await loadFontsList();
+      autoStartStatusBadge.className = 'status-badge stopped';
+      autoStartStatusBadge.textContent = '检测中...';
+      pathEnvStatusBadge.className = 'status-badge stopped';
+      pathEnvStatusBadge.textContent = '检测中...';
       themeModal.classList.add('show');
+
+      // 并行异步拉取设置、注册表状态与字体列表
+      await Promise.all([
+        ipcRenderer.invoke('get-settings').then(settings => {
+          chkConfirmRandomFingerprint.checked = settings.confirmRandomFingerprint !== false;
+          pendingManagerTheme = normalizeThemeName(settings.managerTheme || currentManagerTheme);
+          pendingBrowserTheme = normalizeThemeName(settings.browserTheme || 'blue');
+          syncThemePaletteSelection();
+        }).catch(() => {
+          chkConfirmRandomFingerprint.checked = true;
+          pendingManagerTheme = currentManagerTheme;
+          pendingBrowserTheme = 'blue';
+          syncThemePaletteSelection();
+        }),
+        refreshSystemStatus(),
+        loadFontsList()
+      ]);
     }
 
     function closeThemeModal() {
@@ -4295,29 +4292,29 @@
     }
 
     async function openCloudModal() {
-      try {
-        const settings = await ipcRenderer.invoke('get-settings');
-        cloudAddress.value = settings.cloudSync?.address || '';
-        cloudKey.value = settings.cloudSync?.key || '';
-      } catch (_) {}
       if (cloudLocalSearch) cloudLocalSearch.value = '';
-      if (cloudConnBadge) {
-        cloudConnBadge.textContent = (cloudAddress.value.trim() && cloudKey.value.trim()) ? '已配置' : '未配置';
-        cloudConnBadge.style.color = 'var(--text-muted)';
-      }
       resetCloudSelection();
       cloudStatus.textContent = '';
-      try {
-        await refreshCloudLocalEnvironments();
-        await refreshCloudBackups();
-      } catch (error) { cloudStatus.textContent = error.message; }
       cloudSyncModal.classList.add('show');
-      if (cloudUploadPanel) {
-        cloudUploadPanel.open = true;
-        renderCloudLocalRows(true);
-      }
-      if (cloudAddress.value.trim() && cloudKey.value.trim()) {
-        cloudSnapshots.open = true;
+      if (cloudUploadPanel) cloudUploadPanel.open = true;
+
+      try {
+        const [settings] = await Promise.all([
+          ipcRenderer.invoke('get-settings').catch(() => ({})),
+          refreshCloudLocalEnvironments(),
+          refreshCloudBackups()
+        ]);
+        cloudAddress.value = settings?.cloudSync?.address || '';
+        cloudKey.value = settings?.cloudSync?.key || '';
+        if (cloudConnBadge) {
+          cloudConnBadge.textContent = (cloudAddress.value.trim() && cloudKey.value.trim()) ? '已配置' : '未配置';
+          cloudConnBadge.style.color = 'var(--text-muted)';
+        }
+        if (cloudAddress.value.trim() && cloudKey.value.trim()) {
+          cloudSnapshots.open = true;
+        }
+      } catch (error) {
+        cloudStatus.textContent = error.message;
       }
     }
 
@@ -4353,6 +4350,11 @@
     }
 
     function updateCloudFilteredLocal() {
+      if (cloudUploadMode.value === 'group') {
+        const targetGroup = (cloudGroup.value || '').trim() || '默认分组';
+        cloudFilteredLocal = cloudLocal.filter(env => ((env.group || '').trim() || '默认分组') === targetGroup);
+        return;
+      }
       const kw = (cloudLocalSearch ? cloudLocalSearch.value : '').trim().toLowerCase();
       if (!kw) {
         cloudFilteredLocal = cloudLocal;
@@ -4370,18 +4372,41 @@
       if (cloudUploadGroupWrap) cloudUploadGroupWrap.hidden = !grouped;
       if (cloudLocalSearchWrap) cloudLocalSearchWrap.hidden = grouped;
       cloudGroup.hidden = !grouped;
-      document.getElementById('cloudUploadSelection').hidden = grouped;
-      let visibleSelected = 0;
-      for (let i = 0; i < cloudFilteredLocal.length; i++) {
-        if (cloudSelectedIdSet.has(cloudFilteredLocal[i].id)) visibleSelected++;
+      const selectionWrap = document.getElementById('cloudUploadSelection');
+      if (selectionWrap) selectionWrap.hidden = false;
+      if (cloudSelectAllWrap) cloudSelectAllWrap.hidden = grouped;
+      if (cloudGroupPreviewHint) {
+        cloudGroupPreviewHint.hidden = !grouped;
+        if (grouped) {
+          const targetGroup = (cloudGroup.value || '').trim() || '默认分组';
+          cloudGroupPreviewHint.textContent = `分组「${targetGroup}」环境列表（将整组打包上传）`;
+        }
       }
-      cloudSelectAll.checked = cloudFilteredLocal.length > 0 && visibleSelected === cloudFilteredLocal.length;
-      cloudSelectAll.indeterminate = visibleSelected > 0 && visibleSelected < cloudFilteredLocal.length;
-      cloudSelectAll.disabled = cloudWorking || !cloudFilteredLocal.length;
-      if (cloudSelectedBadge) {
-        cloudSelectedBadge.textContent = `已选 ${totalSelected} / ${cloudLocal.length} 个环境`;
+
+      if (grouped) {
+        if (cloudSelectedBadge) {
+          cloudSelectedBadge.textContent = `共 ${cloudFilteredLocal.length} 个环境`;
+        }
+        cloudUpload.disabled = cloudWorking || cloudGroup.selectedIndex < 0 || cloudFilteredLocal.length === 0;
+        cloudUpload.textContent = cloudFilteredLocal.length > 0
+          ? `上传该分组 (${cloudFilteredLocal.length} 个环境)`
+          : '上传备份';
+      } else {
+        let visibleSelected = 0;
+        for (let i = 0; i < cloudFilteredLocal.length; i++) {
+          if (cloudSelectedIdSet.has(cloudFilteredLocal[i].id)) visibleSelected++;
+        }
+        cloudSelectAll.checked = cloudFilteredLocal.length > 0 && visibleSelected === cloudFilteredLocal.length;
+        cloudSelectAll.indeterminate = visibleSelected > 0 && visibleSelected < cloudFilteredLocal.length;
+        cloudSelectAll.disabled = cloudWorking || !cloudFilteredLocal.length;
+        if (cloudSelectedBadge) {
+          cloudSelectedBadge.textContent = cloudFilteredLocal.length !== cloudLocal.length
+            ? `已选 ${totalSelected} 个 · 当前筛选 ${cloudFilteredLocal.length} / ${cloudLocal.length}`
+            : `已选 ${totalSelected} / ${cloudLocal.length} 个环境`;
+        }
+        cloudUpload.disabled = cloudWorking || !totalSelected;
+        cloudUpload.textContent = totalSelected > 0 ? `上传所选环境 (${totalSelected})` : '上传备份';
       }
-      cloudUpload.disabled = cloudWorking || (grouped ? cloudGroup.selectedIndex < 0 : !totalSelected);
       cloudOpenBackups.disabled = cloudExportFile.disabled = cloudOpenFile.disabled = cloudWorking;
       if (btnCloudSaveConn) btnCloudSaveConn.disabled = cloudWorking;
       if (btnCloudTestConn) btnCloudTestConn.disabled = cloudWorking;
@@ -4441,10 +4466,14 @@
     }
 
     function renderCloudLocalRows(force = false) {
-      if (!cloudUploadPanel || !cloudUploadPanel.open || cloudUploadMode.value === 'group') return;
+      if (!cloudUploadPanel || !cloudUploadPanel.open) return;
+      const grouped = cloudUploadMode.value === 'group';
       const list = cloudFilteredLocal;
       if (list.length === 0) {
-        cloudLocalList.innerHTML = `<div style="font-size:12px; color:var(--text-muted); text-align:center; padding:18px 8px;">${cloudLocal.length ? '没有匹配的本地环境' : '暂无本地环境'}</div>`;
+        const emptyText = grouped
+          ? '所选分组下暂无本地环境'
+          : (cloudLocal.length ? '没有匹配的本地环境' : '暂无本地环境');
+        cloudLocalList.innerHTML = `<div style="font-size:12px; color:var(--text-muted); text-align:center; padding:18px 8px;">${emptyText}</div>`;
         cloudRenderedStart = 0;
         cloudRenderedEnd = 0;
         return;
@@ -4466,12 +4495,19 @@
       for (let i = start; i < end; i++) {
         const env = list[i];
         const label = document.createElement('label');
-        label.style.cssText = 'display:flex; align-items:center; gap:6px; height:26px; font-size:12px; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;';
-        const input = document.createElement('input');
-        input.type = 'checkbox';
-        input.value = env.id;
-        input.checked = cloudSelectedIdSet.has(env.id);
-        label.append(input, cloudEnvironmentLabel(env));
+        label.style.cssText = `display:flex; align-items:center; gap:6px; height:26px; font-size:12px; cursor:${grouped ? 'default' : 'pointer'}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;`;
+        if (grouped) {
+          const checkMark = document.createElement('span');
+          checkMark.textContent = '✓';
+          checkMark.style.cssText = 'color:#10b981; font-weight:700; width:14px; text-align:center; flex-shrink:0;';
+          label.append(checkMark, cloudEnvironmentLabel(env));
+        } else {
+          const input = document.createElement('input');
+          input.type = 'checkbox';
+          input.value = env.id;
+          input.checked = cloudSelectedIdSet.has(env.id);
+          label.append(input, cloudEnvironmentLabel(env));
+        }
         frag.appendChild(label);
       }
       frag.appendChild(cloudVirtualBottom);
@@ -4676,8 +4712,10 @@
       }));
     }
     cloudUploadMode.addEventListener('change', () => {
+      updateCloudFilteredLocal();
+      cloudLocalList.scrollTop = 0;
+      renderCloudLocalRows(true);
       syncCloudButtons();
-      if (cloudUploadMode.value !== 'group') renderCloudLocalRows(true);
     });
     cloudLocalList.addEventListener('change', (e) => {
       const input = e.target;
@@ -4687,7 +4725,12 @@
       }
       syncCloudButtons();
     });
-    cloudGroup.addEventListener('change', syncCloudButtons);
+    cloudGroup.addEventListener('change', () => {
+      updateCloudFilteredLocal();
+      cloudLocalList.scrollTop = 0;
+      renderCloudLocalRows(true);
+      syncCloudButtons();
+    });
     cloudSelectAll.addEventListener('change', () => {
       for (let i = 0; i < cloudFilteredLocal.length; i++) {
         if (cloudSelectAll.checked) cloudSelectedIdSet.add(cloudFilteredLocal[i].id);
@@ -4817,14 +4860,25 @@
         });
         confirmRandomFingerprint = chkConfirmRandomFingerprint.checked;
 
-        // 2. 保存开机自启
-        await ipcRenderer.invoke('set-autostart', {
-          enabled: chkAutoStart.checked,
-          silent: chkAutoStartSilent.checked
-        });
+        // 2. 仅当开机自启状态确实被用户修改时才写入注册表，避免每次改配色/字体都触发 PowerShell 写注册表
+        if (autoStartDirty) {
+          const wantAutoStart = Boolean(chkAutoStart.checked);
+          const wantSilent = Boolean(chkAutoStartSilent.checked);
+          const autoStartChanged = !initialAutoStartState.loaded ||
+            wantAutoStart !== initialAutoStartState.enabled ||
+            (wantAutoStart && wantSilent !== initialAutoStartState.silent);
+          if (autoStartChanged) {
+            await ipcRenderer.invoke('set-autostart', {
+              enabled: wantAutoStart,
+              silent: wantSilent
+            });
+            initialAutoStartState = { loaded: true, enabled: wantAutoStart, silent: wantSilent };
+          }
+          autoStartDirty = false;
+        }
 
-        // 3. 保存并应用字体
-        if (modalFontSelect && modalFontSelect.value) {
+        // 3. 仅当字体实际发生变化时才写入配置并广播
+        if (modalFontSelect && modalFontSelect.value && modalFontSelect.value !== currentFontInfo?.id) {
           await handleFontChange(modalFontSelect.value);
         }
 

@@ -672,10 +672,11 @@ app.whenReady().then(async () => {
     broadcastState(true);
     return updated;
   });
-  ipcMain.handle('get-autostart', () => systemSettings.getAutoStart(app));
-  ipcMain.handle('set-autostart', (_e, { enabled, silent }) => systemSettings.setAutoStart(app, enabled, silent));
-  ipcMain.handle('get-path-status', () => systemSettings.getPathStatus());
-  ipcMain.handle('set-path-env', (_e, { enabled }) => systemSettings.setPathEnvironment(enabled));
+  ipcMain.handle('get-system-status', () => systemSettings.getSystemStatusAsync(app));
+  ipcMain.handle('get-autostart', () => systemSettings.getAutoStartAsync(app));
+  ipcMain.handle('set-autostart', (_e, { enabled, silent }) => systemSettings.setAutoStartAsync(app, enabled, silent));
+  ipcMain.handle('get-path-status', () => systemSettings.getPathStatusAsync());
+  ipcMain.handle('set-path-env', (_e, { enabled }) => systemSettings.setPathEnvironmentAsync(enabled));
   ipcMain.handle('get-random-fp', (_e, options) => store.getRandomFp(options));
 
   // 字体管理 IPC
